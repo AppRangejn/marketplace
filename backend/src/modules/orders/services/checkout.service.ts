@@ -1,0 +1,129 @@
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '../../../generated/prisma/client.js';
+import { CatalogCacheService } from '../../../infrastructure/cache/catalog-cache.service.js';
+import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
+import { CartRepository } from '../../cart/cart.repository.js';
+import {
+  ProductsRepository,
+  ReservedProduct,
+} from '../../products/products.repository.js';
+import { CHECKOUT_TRANSACTION_TIMEOUT_MS } from '../constants/orders.constants.js';
+import { CheckoutDto } from '../dto/checkout.dto.js';
+import { OrderResponseDto } from '../dto/order-response.dto.js';
+import { InsufficientStockException } from '../exceptions/insufficient-stock.exception.js';
+import { OrdersRepository } from '../orders.repository.js';
+import { OrderQueueService } from './order-queue.service.js';
+
+interface CartLine {
+  productId: string;
+  quantity: number;
+}
+
+@Injectable()
+export class CheckoutService {
+  private readonly logger = new Logger(CheckoutService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cart: CartRepository,
+    private readonly products: ProductsRepository,
+    private readonly orders: OrdersRepository,
+    private readonly queue: OrderQueueService,
+    private readonly cache: CatalogCacheService,
+  ) {}
+
+  async checkout(userId: string, dto: CheckoutDto): Promise<OrderResponseDto> {
+    const order = await this.prisma.$transaction(
+      async (tx) => {
+        const lines = await this.cart.findItemsForCheckout(userId, tx);
+        if (!lines.length) throw new BadRequestException('Cart is empty');
+
+        const reserved = await this.reserveStock(tx, lines);
+        const items = lines.map((line) => {
+          const product = reserved.get(line.productId)!;
+          return {
+            productId: product.id,
+            productName: product.name,
+            unitPrice: product.price,
+            quantity: line.quantity,
+          };
+        });
+        const totalAmount = items.reduce(
+          (sum, i) => sum.add(new Prisma.Decimal(i.unitPrice).mul(i.quantity)),
+          new Prisma.Decimal(0),
+        );
+
+        const created = await this.orders.create(tx, {
+          userId,
+          totalAmount,
+          shippingAddress: dto.shippingAddress,
+          comment: dto.comment,
+          items,
+        });
+        await this.cart.clear(userId, tx);
+        return created;
+      },
+      { timeout: CHECKOUT_TRANSACTION_TIMEOUT_MS },
+    );
+
+    this.logger.log(
+      {
+        event: 'order.created',
+        orderId: order.id,
+        userId,
+        totalAmount: order.totalAmount.toString(),
+        items: order.items.map((i) => ({
+          productId: i.productId,
+          quantity: i.quantity,
+        })),
+      },
+      'Order created',
+    );
+
+    await this.cache.invalidate();
+    await this.queue.enqueueProcessing(order.id);
+    return OrderResponseDto.from(order);
+  }
+
+  private async reserveStock(
+    tx: Prisma.TransactionClient,
+    lines: CartLine[],
+  ): Promise<Map<string, ReservedProduct>> {
+    const reserved = new Map<string, ReservedProduct>();
+    const failed: CartLine[] = [];
+
+    const ordered = [...lines].sort((a, b) =>
+      a.productId.localeCompare(b.productId),
+    );
+    for (const line of ordered) {
+      const product = await this.products.decrementStock(
+        tx,
+        line.productId,
+        line.quantity,
+      );
+      if (product) reserved.set(line.productId, product);
+      else failed.push(line);
+    }
+
+    if (failed.length) {
+      const availability = await this.products.findAvailability(
+        tx,
+        failed.map((l) => l.productId),
+      );
+      const byId = new Map(availability.map((p) => [p.id, p]));
+      throw new InsufficientStockException(
+        failed.map((line) => {
+          const p = byId.get(line.productId);
+          return {
+            productId: line.productId,
+            name: p?.name ?? null,
+            requested: line.quantity,
+            available: p?.isActive ? p.stock : 0,
+            isActive: p?.isActive ?? false,
+          };
+        }),
+      );
+    }
+    return reserved;
+  }
+}

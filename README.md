@@ -15,15 +15,22 @@
 ## Запуск
 
 ```bash
-cp .env.example .env    # задати SEED_ADMIN_EMAIL і SEED_ADMIN_PASSWORD (мін. 8 символів)
+cp .env.example .env
 docker compose up --build
 ```
+
+У `.env` перед стартом задати:
+- `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`: різні, `openssl rand -hex 32`. З `change-me` у production API не стартує
+- `REDIS_PASSWORD`: `openssl rand -hex 24`
+- `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` (мін. 8 символів)
 
 | | URL |
 |---|---|
 | Сайт | http://localhost:8080 |
-| API | http://localhost:3000/api |
-| Swagger | http://localhost:3000/api/docs |
+| API | http://localhost:8080/api |
+| Swagger | http://localhost:8080/api/docs |
+
+Назовні відкритий тільки nginx. Postgres і Redis слухають лише `127.0.0.1`, у Redis є пароль.
 
 На старті backend сам застосовує міграції і створює адміна з `SEED_ADMIN_*`. Більше нічого в базу не пише.
 
@@ -36,6 +43,7 @@ docker compose exec backend node dist/infrastructure/prisma/seed-demo.js
 - покупці: `olena.kovalenko@example.com` та ін., пароль `Demo12345`
 - повторний запуск нічого не робить
 - з нуля: `docker compose down -v && docker compose up --build`
+- без Docker: `cd backend && npm run prisma:seed:demo`
 
 ### Локально без Docker
 
@@ -75,7 +83,7 @@ npm run storybook                               # :6006
 ## Архітектура
 
 ```
-browser → nginx (frontend :8080) → /api → NestJS (:3000) → PostgreSQL
+browser → nginx (frontend :8080) → /api → NestJS (:3000, тільки всередині docker-мережі) → PostgreSQL
                                               └→ Redis (кеш каталогу + BullMQ)
 ```
 
@@ -128,7 +136,7 @@ NEW → PROCESSING → SHIPPED → COMPLETED
 - заборонений перехід → `409`, не та роль → `403`
 - скасування повертає товар на склад, оплата → `REFUNDED`
 - worker: 3 спроби з backoff, повторна задача нічого не ламає
-- `NEW`-замовлення, які не потрапили в чергу, перезапускаються при старті
+- раз на хвилину окрема задача шукає `NEW`-замовлення старші за хвилину без живої задачі (не потрапили в чергу або вичерпали спроби) і ставить їх у чергу знову
 - мок-оплата: `MOCK_PAYMENT_DELAY_MS`, `MOCK_PAYMENT_FAILURE_RATE` (напр. `0.1`, щоб побачити відмову)
 
 ### Кеш каталогу
@@ -146,7 +154,9 @@ NEW → PROCESSING → SHIPPED → COMPLETED
 - глобальний JWT guard, `RolesGuard`: `/admin/*` тільки ADMIN, кошик і замовлення тільки CUSTOMER
 - SQL: тільки Prisma і параметризований `$queryRaw`
 - зображення перевіряються за magic bytes, є ліміт розміру, імена файлів випадкові
-- helmet, CORS allowlist, CSV захищений від formula injection, токени і cookie в логах ховаються
+- helmet на API, CSP / X-Frame-Options / nosniff у nginx для сайту, CORS allowlist, CSV захищений від formula injection, токени і cookie в логах ховаються
+- rate limit по IP рахується коректно: API доступне тільки через nginx, а `trust proxy` довіряє одному хопу
+- у production API не стартує з дефолтними JWT-секретами
 
 ### Помилки
 

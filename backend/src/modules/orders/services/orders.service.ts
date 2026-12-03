@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { OrderStatus, Prisma } from '../../../generated/prisma/client.js';
+import { endOfUtcDay } from '../../../common/utils/date-range.util.js';
 import {
   buildPaginationMeta,
   toSkipTake,
@@ -64,7 +65,7 @@ export class OrdersService {
       ...((query.from || query.to) && {
         createdAt: {
           ...(query.from && { gte: new Date(query.from) }),
-          ...(query.to && { lte: new Date(query.to) }),
+          ...(query.to && { lte: endOfRange(query.to) }),
         },
       }),
     };
@@ -114,4 +115,10 @@ export class OrdersService {
       meta: buildPaginationMeta(page, limit, total),
     };
   }
+}
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+function endOfRange(to: string): Date {
+  return DATE_ONLY.test(to) ? endOfUtcDay(new Date(to)) : new Date(to);
 }

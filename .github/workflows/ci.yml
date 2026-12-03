@@ -36,12 +36,10 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 10
 
     env:
-      NODE_ENV: test
+      # e2e setup applies migrations and refuses databases without "test" in the name
+      E2E_DATABASE_URL: postgresql://marketplace:marketplace@localhost:5432/marketplace_test?schema=public
       DATABASE_URL: postgresql://marketplace:marketplace@localhost:5432/marketplace_test?schema=public
       REDIS_HOST: localhost
-      REDIS_PORT: 6379
-      JWT_ACCESS_SECRET: ci-access-secret
-      JWT_REFRESH_SECRET: ci-refresh-secret
 
     steps:
       - uses: actions/checkout@v4
@@ -54,11 +52,11 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      - run: npx prisma migrate deploy
       - run: npm run test:e2e
+      - run: npm run build
 
   frontend:
-    name: Frontend — lint, build, tests
+    name: Frontend — lint, typecheck, tests, build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -72,6 +70,10 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
-      - run: npm run build
+      - run: npm run typecheck
       - run: npm test
+      # stories run as browser tests (play functions + a11y) in headless Chromium
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:storybook
+      - run: npm run build
       - run: npm run build-storybook

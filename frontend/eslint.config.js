@@ -31,6 +31,18 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: [
+      '**/*.test.{ts,tsx}',
+      '**/*.stories.tsx',
+      'src/utils/test-utils.tsx',
+      '.storybook/**',
+    ],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+      'react-hooks/rules-of-hooks': 'off',
+    },
+  },
   ...storybook.configs['flat/recommended'],
   prettier,
 );

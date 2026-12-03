@@ -5,12 +5,29 @@ import path from 'node:path';
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import { playwright } from '@vitest/browser-playwright';
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-mui', test: /node_modules[\\/](@mui|@emotion)/ },
+            {
+              name: 'vendor-redux',
+              test: /node_modules[\\/](@reduxjs|react-redux|redux|immer|reselect)/,
+            },
+            {
+              name: 'vendor-react',
+              test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/,
+            },
+          ],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
-    // In dev the API runs on :3000; in Docker nginx proxies /api instead
     proxy: {
       '/api': 'http://localhost:3000',
       '/uploads': 'http://localhost:3000',
@@ -31,7 +48,6 @@ export default defineConfig({
       {
         extends: true,
         plugins: [
-          // Runs the stories from .storybook as browser tests (Playwright/Chromium)
           storybookTest({
             configDir: path.join(import.meta.dirname, '.storybook'),
           }),

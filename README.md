@@ -1,358 +1,218 @@
 # Mini Marketplace
 
-
-> Статус: **готово** — backend (API, черга, кеш, тести, Swagger) і frontend (вітрина, кабінет, адмін-панель, Storybook).
+Інтернет-магазин з адмін-панеллю: каталог, кошик, checkout з мок-оплатою, склад, аналітика.
 
 ## Стек
 
-| Шар | Технології |
+| Шар | Що |
 |---|---|
-| Backend | NestJS 12 (TypeScript, ESM), Prisma 7, BullMQ, JWT (passport-jwt), class-validator, Swagger, pino |
+| Backend | NestJS, Prisma, class-validator, JWT (access + refresh), BullMQ, pino, Swagger |
 | БД / кеш / черга | PostgreSQL 17, Redis 7 |
-| Frontend | React 19, Vite 8, MUI 9, Redux Toolkit + RTK Query, Formik + Yup, React Router 8, Recharts |
-| Тести | Vitest, Supertest, Testing Library, Storybook 11 (interaction + a11y тести в Chromium) |
-| Якість коду | ESLint (typescript-eslint), Prettier |
+| Frontend | React, Vite, MUI, RTK Query, Formik + Yup, React Router, Recharts, Storybook |
+| Тести | Vitest, Supertest, Testing Library, Storybook (interaction + a11y) |
 | Infra | Docker, docker-compose, GitHub Actions |
 
 ## Запуск
 
 ```bash
-cp .env.example .env
-docker-compose up --build
+cp .env.example .env    # задати SEED_ADMIN_EMAIL і SEED_ADMIN_PASSWORD (мін. 8 символів)
+docker compose up --build
 ```
 
-| Сервіс | URL |
+| | URL |
 |---|---|
-| Frontend | http://localhost:8080 |
+| Сайт | http://localhost:8080 |
 | API | http://localhost:3000/api |
 | Swagger | http://localhost:3000/api/docs |
-| Health | http://localhost:3000/api/health |
 
-Перед першим запуском задайте в `.env` облікові дані першого адміністратора — `SEED_ADMIN_EMAIL` і
-`SEED_ADMIN_PASSWORD` (мінімум 8 символів). На старті backend застосовує міграції та запускає ідемпотентний
-seed, який створює лише цього адміністратора (існуючий акаунт не змінюється). Жодних тестових товарів чи
-замовлень у базу не потрапляє: категорії та товари адміністратор створює в адмін-панелі, покупці реєструються самі.
+На старті backend сам застосовує міграції і створює адміна з `SEED_ADMIN_*`. Більше нічого в базу не пише.
 
-### Демо-дані для перевірки (за бажанням)
-
-Коли стек уже піднято (`docker-compose up`), одна команда наповнює базу реалістичними даними:
+Демо-дані (6 категорій, 32 товари, 8 покупців, ~120 замовлень за 60 днів), коли стек уже піднятий:
 
 ```bash
 docker compose exec backend node dist/infrastructure/prisma/seed-demo.js
-# локально, без Docker:  cd backend && npm run prisma:seed:demo
 ```
 
-Створюється 6 категорій і 32 товари (з описами, залишками та згенерованими SVG-зображеннями — без зовнішніх сервісів;
-є товар із малим залишком і такий, що закінчився), 8 покупців і ~120 замовлень за 60 днів у різних статусах
-(виконані, відправлені, в обробці, скасовані з поверненням коштів) з оплатами та історією статусів, тож дашборд, графік і
-експорт CSV одразу мають що показати. Покупці: `olena.kovalenko@example.com` та ін., пароль `Demo12345`. Адмін — з `SEED_ADMIN_*`.
-Команда ідемпотентна (повторний запуск нічого не робить) і **ніколи не запускається автоматично** — прод лишається чистим.
-Почати з нуля: `docker compose down -v && docker compose up --build`.
+- покупці: `olena.kovalenko@example.com` та ін., пароль `Demo12345`
+- повторний запуск нічого не робить
+- з нуля: `docker compose down -v && docker compose up --build`
 
-Контакти магазину (`VITE_SUPPORT_PHONE`, `VITE_SUPPORT_EMAIL`) показуються у футері, лише якщо задані.
+### Локально без Docker
 
-### Локальна розробка
-
-Потрібен **Node 24 / npm 11** (у npm 10 є баг arborist із peer-залежностями Vite 8 — `npm install` падає).
+Node 24 / npm 11.
 
 ```bash
-docker-compose up -d postgres redis
+docker compose up -d postgres redis
 
-cd backend
-cp ../.env.example .env      # DATABASE_URL та REDIS_HOST → localhost, NODE_ENV=development
-npm install
-npm run prisma:migrate       # міграції
-npm run prisma:seed          # перший адміністратор з SEED_ADMIN_*
-npm run prisma:seed:demo     # (за бажанням) реалістичні демо-дані
-npm run start:dev
+cd backend && npm i
+npm run prisma:migrate && npm run prisma:seed   # + prisma:seed:demo за бажанням
+npm run start:dev                               # :3000
 
-cd ../frontend
-npm install
-npm run dev                  # http://localhost:5173 (проксі /api → :3000)
-npm run storybook            # http://localhost:6006
+cd frontend && npm i
+npm run dev                                     # :5173
+npm run storybook                               # :6006
 ```
-
-### Скрипти
 
 | | Backend | Frontend |
 |---|---|---|
-| Лінт | `npm run lint` | `npm run lint` |
-| Типи | `npm run typecheck` | `npm run typecheck` |
-| Unit-тести | `npm test` | `npm test` |
+| Лінт / типи | `npm run lint` / `npm run typecheck` | те саме |
+| Unit | `npm test` | `npm test` |
 | E2E | `npm run test:e2e` (потрібні Postgres + Redis) | — |
-| Storybook | — | `npm run storybook` · `npm run test:storybook` (stories як браузерні тести; один раз `npx playwright install chromium`) |
+| Storybook-тести | — | `npm run test:storybook` |
+
+## Чому PostgreSQL + Prisma
+
+- транзакції і блокування рядків для атомарного списання складу
+- реляційні дані (замовлення → позиції → товари) і агрегації для аналітики
+- `pg_trgm` + GIN для пошуку за назвою
+- Prisma: типізований клієнт, міграції, `$transaction`, параметризований `$queryRaw`
+
+Інші бібліотеки:
+- BullMQ: черга на тому ж Redis, що й кеш, з ретраями
+- RTK Query: кеш запитів і зручний optimistic update
+- MUI: готові компоненти, тема з одного файлу
 
 ## Архітектура
 
 ```
-Browser ──▶ frontend (nginx :8080) ──/api, /uploads──▶ backend (NestJS :3000) ──▶ PostgreSQL
-                                                            │  └─ BullMQ worker
-                                                            └──────────────────────▶ Redis (cache + queue)
+browser → nginx (frontend :8080) → /api → NestJS (:3000) → PostgreSQL
+                                              └→ Redis (кеш каталогу + BullMQ)
 ```
 
-Два незалежні npm-проєкти (`backend/`, `frontend/`) зі спільними кореневими `.gitignore`, `.prettierrc`, `.env.example`.
+Backend, `src/modules`: `auth`, `users`, `categories`, `products`, `cart`, `orders`, `analytics`, `health`.
+- кожен модуль: `controller → service → repository (Prisma)` + `dto/`
+- спільне: `common/` (guards, decorators, filters, pipes, constants, utils), `infrastructure/` (prisma, redis, cache, queue, storage, logger)
 
-### Чому PostgreSQL + Prisma
+Frontend `src/`: `components`, `pages`, `routes`, `store` (RTK Query + slices), `hooks`, `validation` (Yup), `constants`, `config`, `utils`, `types`, `theme.ts`.
 
-- ACID-транзакції й рядкові блокування — основа атомарного списання складу.
-- Реляційна модель (order → items → product) і агрегації (`GROUP BY`, `date_trunc`) для аналітики.
-- `pg_trgm` + GIN-індекс для пошуку за назвою.
-- Prisma: типобезпечний клієнт, міграції, інтерактивні `$transaction`, параметризований `$queryRaw`.
+### Модель і індекси
 
-### Backend
+`User`, `RefreshToken`, `Category`, `Product`, `Cart`, `CartItem`, `Order`, `OrderItem` (зберігає назву і ціну на момент покупки), `OrderStatusHistory`, `Payment`.
 
-```
-backend/
-├── prisma/
-│   ├── schema.prisma              # моделі, індекси (snake_case таблиці)
-│   └── migrations/                # + pg_trgm, CHECK (stock >= 0)
-├── src/
-│   ├── main.ts / app.setup.ts     # bootstrap; app.setup спільний для main і e2e
-│   ├── app.module.ts              # глобальні guards (throttle → JWT → roles) і фільтр помилок
-│   ├── config/                    # схема env (class-validator) + типізований AppConfigService
-│   ├── common/
-│   │   ├── constants/             # ключі метаданих, кешу, черги, пагінації
-│   │   ├── decorators/            # @Public, @Roles, @CurrentUser, @AuthThrottle
-│   │   ├── guards/                # JwtAuthGuard (глобальний), RolesGuard
-│   │   ├── filters/               # AllExceptionsFilter — єдиний формат помилок
-│   │   ├── pipes/                 # ValidationPipe з деталями по полях
-│   │   ├── dto/  types/
-│   │   └── utils/                 # duration, money, pagination, date-range, csv, slug
-│   ├── infrastructure/
-│   │   ├── prisma/                # PrismaService, seed.ts
-│   │   ├── redis/  cache/         # ioredis-клієнт, CatalogCacheService
-│   │   ├── queue/                 # BullMQ
-│   │   ├── storage/               # збереження зображень (перевірка magic bytes)
-│   │   └── logger/                # pino
-│   └── modules/
-│       ├── auth/  users/
-│       ├── categories/  products/ # controllers/{public, admin}
-│       ├── cart/
-│       ├── orders/
-│       │   ├── services/          # checkout, order-status, order-processing, order-queue, mock-payment
-│       │   ├── processors/        # BullMQ worker
-│       │   └── order-status.policy.ts
-│       ├── analytics/
-│       └── health/
-└── test/
-    ├── e2e/                       # критичний флоу на справжніх Postgres + Redis
-    └── utils/
-```
-
-Кожен модуль: `controller → service → repository (Prisma) + dto/ (+ constants/)`.
-Сервіси не знають про HTTP, репозиторії не містять бізнес-правил, вихідні DTO мають `static from()` маппери
-(ціни з `DECIMAL` → number, без `passwordHash` тощо).
-
-#### Модель даних
-
-`User`, `RefreshToken`, `Category`, `Product`, `Cart`, `CartItem`, `Order`, `OrderItem` (знімок назви й ціни),
-`OrderStatusHistory` (хто, коли, чому), `Payment`.
-
-Індекси:
-
-| Індекс | Для чого |
+| Індекс | Навіщо |
 |---|---|
-| `products (category_id, price)` | фільтр категорія + ціновий діапазон |
-| `products (price)`, `products (created_at)` | сортування за ціною / новизною |
-| `products USING GIN (name gin_trgm_ops)` | пошук `ILIKE '%q%'` за назвою |
-| `orders (user_id, created_at)` | історія замовлень користувача |
-| `orders (status, created_at)`, `orders (created_at)` | адмін-фільтри та аналітика за період |
+| `products (category_id, price)` | фільтр за категорією і ціною |
+| `products (price)`, `products (created_at)` | сортування |
+| `products GIN (name gin_trgm_ops)` | пошук за назвою |
+| `orders (user_id, created_at)` | історія замовлень |
+| `orders (status, created_at)`, `orders (created_at)` | адмін-фільтри, аналітика |
 | `order_items (product_id)` | топ товарів |
 
-Обмеження на рівні БД: `CHECK (stock >= 0)`, `CHECK (price > 0)`, `CHECK (quantity > 0)`,
-`UNIQUE (cart_id, product_id)`, FK `RESTRICT` для товарів у замовленнях.
+Обмеження в БД: `CHECK (stock >= 0)`, `CHECK (price > 0)`, `UNIQUE (cart_id, product_id)`.
 
-#### Checkout і атомарне списання складу (ключове)
+### Checkout і склад
 
-`POST /api/orders` — **одна транзакція**:
-
-1. читає кошик усередині транзакції; порожній → `400`;
-2. для кожної позиції, **відсортованої за `productId`** (однаковий порядок блокувань → без дедлоків), виконує
+`POST /api/orders`, все в одній транзакції:
+1. кошик читається в транзакції; порожній → `400`
+2. по кожній позиції (відсортовано за `productId`, щоб не було дедлоків):
    ```sql
    UPDATE products SET stock = stock - $qty
    WHERE id = $id AND stock >= $qty AND is_active
-   RETURNING id, name, price, stock
+   RETURNING ...
    ```
-   `UPDATE` бере блокування рядка, і після його отримання Postgres повторно перевіряє `WHERE`.
-   Два паралельні checkout на останню одиницю серіалізуються, і другий отримує 0 рядків;
-3. якщо хоч одна позиція не зарезервувалась — `409` з переліком `{productId, requested, available}`,
-   і **rollback усієї транзакції** (жодна інша позиція не списується, замовлення не створюється);
-4. створює `Order` + `OrderItem` (знімок ціни) + `Payment(PENDING)` + запис історії, очищає кошик;
-5. після commit — інвалідація кешу каталогу й задача в BullMQ (`jobId = orderId`, ідемпотентно).
+3. хоч одна позиція не списалась → rollback усього, `409` з тим, чого і скільки не вистачає
+4. створюються `Order`, `OrderItem`, `Payment(PENDING)`, запис в історії, кошик чиститься
+5. після commit: скидається кеш каталогу, задача йде в BullMQ
 
-E2E-тест: 10 паралельних покупців на товар зі `stock = 3` → рівно 3 × `201`, 7 × `409`, залишок 0.
+Паралельні запити на останню одиницю чекають блокування рядка, і другий отримує 0 рядків. Перевірено e2e: 10 паралельних checkout на `stock = 3` → 3 × `201`, 7 × `409`, залишок 0.
 
-#### Статуси й черга
+### Статуси і черга
 
 ```
-NEW ──(оплата ок, worker)──▶ PROCESSING ──(admin)──▶ SHIPPED ──(admin)──▶ COMPLETED
- │                               │
- └──(оплата fail / customer / admin)──▶ CANCELLED ◀──(customer / admin)──┘
+NEW → PROCESSING → SHIPPED → COMPLETED
+ └──────┴──→ CANCELLED
 ```
 
-- Правила переходів — чиста `OrderStatusPolicy` (+ хто з акторів що може: `system`, `customer`, `admin`).
-  Перехід, заборонений state machine → `409`, заборонений для ролі → `403`. `NEW → PROCESSING` робить лише worker після оплати.
-- `OrderStatusService` — єдине місце зміни статусу: у транзакції compare-and-set (`UPDATE … WHERE status = $from`),
-  запис історії, при скасуванні — повернення товару на склад і `Payment → REFUNDED/FAILED`.
-- `OrderProcessor` (BullMQ, 3 спроби з exponential backoff) викликає мок-оплату
-  (`MOCK_PAYMENT_DELAY_MS`, `MOCK_PAYMENT_FAILURE_RATE` — у проді `0`, локально можна задати, напр., `0.1`, щоб перевірити сценарій відмови). Обробка ідемпотентна — повторна задача для не-`NEW` замовлення нічого не робить.
-- Якщо Redis був недоступний у момент checkout, замовлення вже збережене, а на старті застосунку
-  «завислі» `NEW`-замовлення повторно ставляться в чергу.
+- `NEW → PROCESSING` робить тільки worker після мок-оплати
+- далі статуси міняє адмін; покупець може скасувати `NEW` / `PROCESSING`
+- заборонений перехід → `409`, не та роль → `403`
+- скасування повертає товар на склад, оплата → `REFUNDED`
+- worker: 3 спроби з backoff, повторна задача нічого не ламає
+- `NEW`-замовлення, які не потрапили в чергу, перезапускаються при старті
+- мок-оплата: `MOCK_PAYMENT_DELAY_MS`, `MOCK_PAYMENT_FAILURE_RATE` (напр. `0.1`, щоб побачити відмову)
 
-#### Кеш каталогу
+### Кеш каталогу
 
-`GET /products`, `GET /products/:id`, `GET /categories` кешуються в Redis під ключем
-`catalog:v{version}:{scope}:{hash(query)}`. Будь-яка зміна товару, категорії чи залишку (checkout, скасування)
-робить `INCR catalog:version`: інвалідація O(1), без `KEYS`/`SCAN`, старі ключі вмирають за TTL.
-Якщо Redis недоступний, каталог віддається з БД, тобто кеш на коректність не впливає.
+- `GET /products`, `/products/:id`, `/categories` → Redis, ключ `catalog:v{version}:...`
+- будь-яка зміна товару, категорії чи залишку робить `INCR catalog:version`, і старі ключі просто вмирають за TTL
+- Redis впав → дані йдуть з БД
 
-#### Безпека та валідація
+### Безпека
 
-- DTO + class-validator; глобальний `ValidationPipe({ whitelist, forbidNonWhitelisted, transform })` →
-  `400` з `details: [{ field, errors }]`. Env теж валідується на старті.
-- Access JWT (15m) у тілі відповіді; refresh (7d) — лише в `httpOnly; SameSite=Strict` cookie, хеш у БД,
-  **ротація** на кожен refresh і **reuse detection** (повторне використання старого токена відкликає всі сесії).
-- bcrypt; однакова помилка й час відповіді для «немає такого email» / «невірний пароль».
-- Rate limit: `THROTTLE_AUTH_LIMIT` запитів за `THROTTLE_AUTH_TTL_SECONDS` на login/register (`429`), плюс загальний ліміт.
-- Ролі: глобальний `JwtAuthGuard` (усе закрито, крім `@Public()`), `RolesGuard` (`/admin/*` — лише ADMIN, кошик/замовлення — CUSTOMER).
-- SQL-ін'єкції: лише Prisma та параметризовані `$queryRaw` tagged templates.
-- Завантаження зображень: перевірка за magic bytes (не за MIME від клієнта), ліміт розміру, випадкові імена файлів.
-- CSV-експорт захищений від formula injection; helmet; CORS з allowlist; логи редагують `Authorization`/cookie.
+- DTO + class-validator, `whitelist` + `forbidNonWhitelisted`; env теж валідується
+- access JWT 15 хв у відповіді, refresh 7 днів у httpOnly cookie; ротація + reuse detection (старий refresh відкликає всі сесії)
+- bcrypt; однакова відповідь на «нема email» і «невірний пароль»
+- rate limit на login/register (`429`) + загальний
+- глобальний JWT guard, `RolesGuard`: `/admin/*` тільки ADMIN, кошик і замовлення тільки CUSTOMER
+- SQL: тільки Prisma і параметризований `$queryRaw`
+- зображення перевіряються за magic bytes, є ліміт розміру, імена файлів випадкові
+- helmet, CORS allowlist, CSV захищений від formula injection, токени і cookie в логах ховаються
 
-#### Обробка помилок і edge-кейси
+### Помилки
 
-Усі помилки мають єдиний формат:
-```json
-{ "statusCode": 409, "error": "CONFLICT", "message": "Some products are out of stock or unavailable",
-  "details": { "items": [{ "productId": "…", "requested": 2, "available": 1 }] },
-  "path": "/api/orders", "timestamp": "…" }
-```
+Один формат для всіх: `{ statusCode, error, message, details, path, timestamp }`.
 
-| Ситуація | Відповідь |
+| Кейс | Код |
 |---|---|
-| Товару не вистачає на складі (кошик або checkout) | `409` + що саме і скільки є |
-| Порожній кошик | `400` |
-| Неіснуюче замовлення / товар / категорія | `404` |
-| Чуже замовлення (перегляд або скасування) | `403` |
-| Недозволений перехід статусу (напр. `SHIPPED → CANCELLED`) | `409` |
-| Одночасна зміна статусу двома акторами | `409`, повторити |
-| Видалення категорії з товарами | `409` |
-| Дублікат email / назви категорії | `409` |
-| Невалідний UUID, query чи body | `400` з деталями |
-| Архівований товар у каталозі | `404`; у кошику позначений `isAvailable: false` |
+| нема на складі | `409` + що і скільки є |
+| порожній кошик | `400` |
+| нема замовлення / товару | `404` |
+| чуже замовлення | `403` |
+| недозволений перехід статусу | `409` |
+| категорія з товарами | `409` |
+| невалідний body / query / UUID | `400` з полями |
 
-Видалення товару — **архівування** (`isActive = false`): він потрібен для історії замовлень; `PATCH isActive=true` повертає.
+Видалення товару = архівування (`isActive = false`), щоб не зламати історію замовлень.
 
-#### Логування
+### Логи
 
-pino (JSON, pretty у dev) з `x-request-id`. Ключові події мають поле `event`: `order.created`,
-`order.status_changed`, `payment.succeeded/failed`, `auth.login_failed`, `auth.refresh_reuse`, `product.*`, `category.*`.
+pino, JSON, `x-request-id`. Події: `order.created`, `order.status_changed`, `payment.succeeded/failed`, `auth.login_failed`, `auth.refresh_reuse`, `product.*`, `category.*`.
 
-#### API
+### API
 
-Повна документація — Swagger `/api/docs` (схеми згенеровані з DTO і JSDoc).
+Все є в Swagger `/api/docs`.
 
-| | Ендпоінти |
+| | |
 |---|---|
-| Auth | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` · `GET /users/me` |
-| Каталог (public) | `GET /products?search&categoryId&minPrice&maxPrice&inStock&sort=newest\|price_asc\|price_desc&page&limit` · `GET /products/:id` · `GET /categories[/:id]` |
-| Кошик (customer) | `GET /cart` · `POST /cart/items` · `PATCH /cart/items/:productId` · `DELETE /cart/items/:productId` · `DELETE /cart` |
-| Замовлення (customer) | `POST /orders` (checkout) · `GET /orders` · `GET /orders/:id` · `POST /orders/:id/cancel` |
-| Admin | `GET/POST/PATCH/DELETE /admin/products` · `POST /admin/products/:id/image` · `POST/PATCH/DELETE /admin/categories` · `GET /admin/orders` · `PATCH /admin/orders/:id/status` |
-| Аналітика (admin) | `GET /admin/analytics/summary?from&to` · `/top-products` · `/sales-by-day` · `/export` (CSV) |
+| Auth | `POST /auth/register`, `/login`, `/refresh`, `/logout`, `GET /users/me` |
+| Каталог | `GET /products?search&categoryId&minPrice&maxPrice&inStock&sort&page&limit`, `GET /products/:id`, `GET /categories` |
+| Кошик | `GET /cart`, `POST /cart/items`, `PATCH/DELETE /cart/items/:productId`, `DELETE /cart` |
+| Замовлення | `POST /orders`, `GET /orders`, `GET /orders/:id`, `POST /orders/:id/cancel` |
+| Admin | CRUD `/admin/products` (+ `POST /:id/image`), CRUD `/admin/categories`, `GET /admin/orders`, `PATCH /admin/orders/:id/status` |
+| Аналітика | `GET /admin/analytics/summary`, `/top-products`, `/sales-by-day`, `/export` (CSV) |
 
 ### Frontend
 
-```
-frontend/src/
-├── components/
-│   ├── common/    # LinkBehavior, Notifier (toasts), ConfirmDialog, Empty/Error/Loading states, ErrorBoundary
-│   ├── layout/    # Header (каталог-меню, пошук з підказками, кошик, меню користувача), Footer, Shop/Account/Admin layouts
-│   ├── product/   # ProductCard, ProductGrid, CatalogFilters (сайдбар), ActiveFilterChips, QuantityStepper, StockBadge
-│   ├── cart/      # CartItemRow, CartSummary
-│   ├── order/     # статуси, прогрес, історія, таблиця позицій, картка замовлення
-│   ├── forms/     # Formik-форми: Login, Register, Checkout, Product, Category, OrderStatus, PriceRange, DateRange
-│   └── admin/     # KpiCard, SalesChart, TopProductsTable, діалоги товару / категорії / замовлення
-├── config/        # env, назва магазину, контакти, локаль/валюта
-├── constants/     # маршрути, статуси й дозволені переходи, ліміти, пагінація, UI-константи
-├── hooks/         # useAuth, useCart, useCatalogFilters (стан у URL), useNotify, useDebounce, useDocumentTitle
-├── pages/         # shop/ (головна, каталог, товар, кошик, checkout), auth/, account/, admin/, 404/403
-├── routes/        # createBrowserRouter, ProtectedRoute (ролі), GuestRoute; адмінка — lazy chunk
-├── store/
-│   ├── index.ts   # makeStore (combineReducers: auth, notifications, api)
-│   ├── api/       # RTK Query: baseApi з re-auth + injectEndpoints по доменах
-│   ├── middleware/# глобальний toast для помилок мутацій
-│   └── slice/     # auth (сесія), notifications (черга toasts)
-├── types/  utils/  validation/ (Yup-схеми)
-└── theme.ts       # MUI-тема: палітра, типографіка, overrides; LinkBehavior за замовчуванням
-```
+- вітрина: головна, каталог (фільтри категорія / ціна / наявність, пошук, сортування, пагінація, стан в URL), сторінка товару, пошук з підказками в хедері
+- кошик з optimistic UI: одразу міняємо кеш RTK Query, при помилці `patch.undo()`
+- checkout: форма на Formik + Yup, якщо щось закінчилось, видно що саме
+- кабінет: профіль, історія замовлень, деталі, скасування
+- адмінка: дашборд (виручка, кількість замовлень, топ-5, графік по днях, період, CSV), товари (CRUD, файл або URL зображення), категорії, замовлення і зміна статусу
+- захист роутів за роллю, сесія відновлюється після reload, refresh токена single-flight
+- loading / empty / error на кожному екрані, помилки валідації з сервера показуються в полях форми
+- адмінка вантажиться окремим lazy chunk
 
-**Що є в UI** (використано весь API, крім health-check):
+## Тести
 
-| Розділ | Можливості |
-|---|---|
-| Вітрина | Головна (категорії в сайдбарі, банер, новинки, вигідні пропозиції); каталог з **фільтрами в лівому сайдбарі** (категорія, ціна, наявність; на мобільному — Drawer), **пошуком**, **сортуванням**, **пагінацією** і чипами активних фільтрів; сторінка товару з buy-box справа та схожими товарами; пошук у хедері з live-підказками |
-| Кошик і checkout | Optimistic-зміни кількості/видалення, очищення з підтвердженням, попередження про недоступні позиції; checkout-форма (контакти, доставка, оплата) з Yup-валідацією; 409 від сервера показує, яких товарів не вистачило |
-| Кабінет | Профіль (`/users/me`), історія замовлень з фільтром за статусом і пагінацією, деталі замовлення: прогрес, оплата, історія статусів, скасування з причиною; поки замовлення `NEW`, сторінка опитує API кожні 2 с, доки worker не обробить оплату |
-| Адмінка | Дашборд: KPI, графік виручки/замовлень по днях, топ-5 товарів, період (7/30/90 днів або власний), **експорт CSV**; товари: пошук, фільтри, сортування, створення/редагування в модалці, зображення за URL або завантаженням файлу, архівування/відновлення; категорії: CRUD (видалення заблоковане, якщо є товари); замовлення: фільтри (статус, email, період, покупець), модалка з деталями та зміною статусу (лише дозволені переходи) |
+- backend unit (46): checkout і списання складу (rollback, порядок блокувань, конкуренція), статуси, черга, кеш, auth
+- backend e2e (справжні Postgres + Redis): кошик → checkout → залишок зменшився → worker оплатив; 10 паралельних checkout на 3 шт.; скасування; чуже замовлення; аналітика
+- frontend unit (40): optimistic-перерахунок кошика, Yup-схеми, утиліти, компоненти
+- Storybook (50 stories): кнопки, картка товару, форми, статуси, стани, віджети дашборду; запускаються як тести в Chromium
 
-Ключові рішення:
+## CI
 
-- **Сесія.** Access-токен живе лише в пам'яті (Redux), refresh — у httpOnly-cookie. На старті `restoreSession`
-  відновлює сесію, guards чекають на неї (reload не викидає на логін). На 401 `baseQueryWithReauth` оновлює токен і
-  повторює запит. Оновлення **single-flight**: паралельні 401 (і подвійні ефекти StrictMode) чекають один refresh. Інакше
-  бекенд побачив би повторне використання ротованого токена і через reuse detection відкликав би всі сесії.
-- **Ролі.** Кошик і замовлення на бекенді доступні тільки CUSTOMER, тому адміністратор не бачить кнопок «Купити» і кошика,
-  а в хедері має посилання на адмін-панель. Гостя «Купити» веде на логін і після входу повертає назад (`state.from`).
-- **Optimistic UI кошика:** `onQueryStarted` → `updateQueryData` (лінія рахується зі знімка товару) → при успіху кеш
-  замінюється відповіддю сервера (`upsertQueryData`), при помилці — `patch.undo()`.
-- **Помилки.** Помилки мутацій глобальний middleware показує toast-ом (MUI Snackbar + Alert); auth- і checkout-помилки
-  показуються inline. Серверні помилки валідації (`details: [{field, errors}]`) потрапляють у поля Formik.
-  У кожного екрана з даними є стани loading (skeleton), empty та error (з retry).
-- **Стан каталогу в URL** — посиланням можна поділитися, працюють «назад/вперед», стан переживає reload.
-- **Модальні вікна** там, де контекст сторінки варто зберегти: форми товару й категорії, деталі замовлення в адмінці,
-  підтвердження деструктивних дій, скасування замовлення, «дякуємо за замовлення».
-- **Бандл:** адмінка (з Recharts) — окремий lazy chunk; vendor-чанки (react / mui / redux) кешуються окремо;
-  nginx віддає `/assets` з `immutable`-кешем і SPA-fallback.
+`.github/workflows/ci.yml`, на push і PR:
+- backend: lint, typecheck, unit, e2e (Postgres + Redis як services), build
+- frontend: lint, typecheck, unit, Storybook-тести, build, build-storybook
 
-### Тести
+## Що не встиг / зробив би інакше
 
-- **Unit** (46, `src/**/*.spec.ts`): checkout і списання складу (успіх, rollback усіх позицій при нестачі,
-  порожній кошик, порядок блокувань, конкуренція), `OrderStatusPolicy`, `OrderStatusService` (повернення на склад,
-  compare-and-set), обробка в черзі (ідемпотентність), кеш (інвалідація, fallback без Redis), auth (ротація, reuse detection), утиліти.
-- **E2E** (`test/e2e`, справжні Postgres + Redis + BullMQ; окрема БД `marketplace_test`, Redis DB 1):
-  кошик → checkout → залишок зменшився → worker оплатив; 409 без побічних ефектів;
-  **10 паралельних checkout на 3 одиниці**; скасування повертає склад і доступ до чужого замовлення;
-  переходи статусів адміном і аналітика; інвалідація кешу.
-- **Frontend unit** (40, `src/**/*.test.ts(x)`): optimistic-перерахунок кошика, форматування, розбір query-параметрів і
-  помилок API, усі Yup-схеми, компоненти `ProductCard`, `QuantityStepper`, `LoginForm` (Testing Library).
-- **Storybook** (50 stories): кнопки теми, ProductCard (усі стани), QuantityStepper, статуси, Empty/Error/Loading,
-  ConfirmDialog, форми (Login, Register, Checkout, Product, Category, OrderStatus), віджети дашборду, CartItemRow.
-  Через `@storybook/addon-vitest` stories запускаються як тести в headless Chromium: play-функції (валідація форм,
-  кліки, колбеки) та a11y-перевірки.
-
-БД `marketplace_test` створюється init-скриптом `docker/postgres` при першому старті volume
-(якщо volume вже був: `docker compose exec postgres createdb -U marketplace marketplace_test`).
-
-### CI
-
-`.github/workflows/ci.yml` на push/PR: backend — lint, typecheck, unit, e2e (Postgres + Redis як services), build;
-frontend — lint, typecheck, unit-тести, stories у Chromium, build, build-storybook.
-
-## Що не встигли / зробили б інакше
-
-- **Реальний платіжний провайдер.** Зараз `MockPaymentGateway` симулює списання з затримкою; інтерфейс `charge()`
-  ізольований, тож інтеграція (LiqPay / Stripe тощо) — заміна одного класу плюс webhook на підтвердження оплати.
-- **Transactional outbox** замість «commit, потім enqueue». Зараз втрачену задачу підбирає відновлення на старті;
-  з outbox задача писалася б у тій самій транзакції, що й замовлення.
-- **Окремий процес worker-а**. Зараз BullMQ-обробник живе в процесі API, що достатньо для тестового. У проді —
-  окремий entrypoint і масштабування незалежно від API.
-- **Ключ ідемпотентності для checkout** (`Idempotency-Key`), щоб подвійний клік чи повтор запиту не створював друге замовлення.
-- **Резервування складу з таймаутом** (hold на час оплати) замість списання одразу при checkout.
-- Сховище throttler у Redis (зараз in-memory — ліміти на інстанс, а не на кластер).
-- S3-сумісне сховище для зображень замість локального диска.
-- Frontend: e2e-тести всього сценарію (Playwright) у CI; кошик для гостя (localStorage + злиття після логіну);
-  збереження адрес доставки в профілі — зараз адреса передається одним рядком, як очікує API.
-- Повнотекстовий пошук (`tsvector`) з ранжуванням, якщо потрібен пошук по опису.
-- Prisma CLI 7 тягне `effect` з advisory GHSA-7589-6fvf-x4pw (ReDoS у `Schema.TemplateLiteral`). CLI використовується лише
-  для `migrate deploy` на старті й не обробляє даних користувача; фікс — тільки даунгрейдом до Prisma 6.
+- реальна оплата (LiqPay / Stripe) + webhook; зараз мок за інтерфейсом `charge()`
+- outbox-таблиця замість «commit, потім у чергу»
+- worker окремим процесом, а не в API
+- `Idempotency-Key` на checkout від подвійного кліку
+- резерв товару на час оплати замість списання одразу
+- rate limit у Redis (зараз in-memory, на один інстанс)
+- зображення в S3, а не на диску
+- e2e фронту в CI (Playwright), гостьовий кошик, збережені адреси
+- повнотекстовий пошук (`tsvector`) по опису

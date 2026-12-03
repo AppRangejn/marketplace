@@ -12,6 +12,7 @@ export const buildConfig = (env: EnvironmentVariables) => ({
     host: env.REDIS_HOST,
     port: env.REDIS_PORT,
     db: env.REDIS_DB,
+    password: env.REDIS_PASSWORD || undefined,
   },
   cache: {
     catalogTtlSeconds: env.CATALOG_CACHE_TTL_SECONDS,

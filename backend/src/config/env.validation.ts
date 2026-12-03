@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { plainToInstance, Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -53,6 +54,10 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(0)
   REDIS_DB = 0;
+
+  @IsOptional()
+  @IsString()
+  REDIS_PASSWORD?: string;
 
   @Type(() => Number)
   @IsInt()
@@ -134,15 +139,36 @@ export function validateEnv(
   const env = plainToInstance(EnvironmentVariables, normalized, {
     exposeDefaultValues: true,
   });
-  const errors = validateSync(env, { skipMissingProperties: false });
+  const errors = validateSync(env, { skipMissingProperties: false }).map(
+    (e) => `${e.property}: ${Object.values(e.constraints ?? {}).join(', ')}`,
+  );
+  if (!errors.length && env.NODE_ENV === 'production') {
+    errors.push(...productionErrors(env));
+    if (!env.COOKIE_SECURE) {
+      new Logger('Config').warn(
+        'COOKIE_SECURE=false in production: set it to true when the site is served over HTTPS',
+      );
+    }
+  }
   if (errors.length > 0) {
-    const details = errors
-      .map(
-        (e) =>
-          `${e.property}: ${Object.values(e.constraints ?? {}).join(', ')}`,
-      )
-      .join('\n');
-    throw new Error(`Invalid environment configuration:\n${details}`);
+    throw new Error(`Invalid environment configuration:\n${errors.join('\n')}`);
   }
   return env;
+}
+
+const PLACEHOLDER_SECRET = /change-?me/i;
+
+function productionErrors(env: EnvironmentVariables): string[] {
+  const errors: string[] = [];
+  for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'] as const) {
+    if (PLACEHOLDER_SECRET.test(env[key])) {
+      errors.push(
+        `${key}: placeholder value is not allowed in production, generate one with "openssl rand -hex 32"`,
+      );
+    }
+  }
+  if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
+    errors.push('JWT_REFRESH_SECRET: must differ from JWT_ACCESS_SECRET');
+  }
+  return errors;
 }

@@ -36,7 +36,6 @@ jobs:
           --health-interval 5s --health-timeout 3s --health-retries 10
 
     env:
-      # e2e setup applies migrations and refuses databases without "test" in the name
       E2E_DATABASE_URL: postgresql://marketplace:marketplace@localhost:5432/marketplace_test?schema=public
       DATABASE_URL: postgresql://marketplace:marketplace@localhost:5432/marketplace_test?schema=public
       REDIS_HOST: localhost
@@ -55,6 +54,27 @@ jobs:
       - run: npm run test:e2e
       - run: npm run build
 
+  docker:
+    name: Docker images build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          push: false
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+      - name: Build frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          push: false
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
   frontend:
     name: Frontend — lint, typecheck, tests, build
     runs-on: ubuntu-latest
@@ -72,8 +92,64 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
-      # stories run as browser tests (play functions + a11y) in headless Chromium
       - run: npx playwright install --with-deps chromium
       - run: npm run test:storybook
       - run: npm run build
       - run: npm run build-storybook
+
+  e2e:
+    name: E2E — Playwright against docker compose
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate .env
+        run: |
+          cp .env.example .env
+          set_env() { sed -i "s|^$1=.*|$1=$2|" .env; }
+          set_env JWT_ACCESS_SECRET "$(openssl rand -hex 32)"
+          set_env JWT_REFRESH_SECRET "$(openssl rand -hex 32)"
+          set_env REDIS_PASSWORD "$(openssl rand -hex 24)"
+          set_env S3_SECRET_ACCESS_KEY "$(openssl rand -hex 24)"
+          set_env SEED_ADMIN_EMAIL admin@e2e.test
+          set_env SEED_ADMIN_PASSWORD "E2e-$(openssl rand -hex 12)"
+          set_env THROTTLE_AUTH_LIMIT 100
+          set_env THROTTLE_ACCOUNT_LIMIT 100
+          set_env MOCK_PAYMENT_DELAY_MS 300
+
+      - name: Start the stack
+        run: docker compose up -d --build --wait --wait-timeout 300
+
+      - name: Seed demo catalog
+        run: docker compose exec -T backend node dist/infrastructure/prisma/seed-demo.js
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+
+      - name: Run Playwright
+        working-directory: frontend
+        run: |
+          export E2E_ADMIN_EMAIL=$(grep ^SEED_ADMIN_EMAIL ../.env | cut -d= -f2-)
+          export E2E_ADMIN_PASSWORD=$(grep ^SEED_ADMIN_PASSWORD ../.env | cut -d= -f2-)
+          npm run test:e2e
+
+      - name: Service logs
+        if: failure()
+        run: docker compose logs --no-color --tail=200 backend worker frontend
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: frontend/playwright-report
+          retention-days: 7
+

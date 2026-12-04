@@ -34,12 +34,32 @@ services:
       timeout: 3s
       retries: 10
 
+  # S3-compatible object storage for product images (any S3 works: set S3_ENDPOINT in .env)
+  s3:
+    image: chrislusf/seaweedfs:4.56
+    restart: unless-stopped
+    command: ["server", "-s3", "-dir=/data", "-ip.bind=0.0.0.0"]
+    ports:
+      - "127.0.0.1:${S3_PORT:-8333}:8333"
+    environment:
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?set S3_ACCESS_KEY_ID in .env}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?set S3_SECRET_ACCESS_KEY in .env}
+    volumes:
+      - s3_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8333/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
   backend:
     build:
       context: ./backend
+    image: marketplace-backend
     restart: unless-stopped
     env_file: .env
-    environment:
+    environment: &backend-env
       # always talk to the compose services, whatever .env says for host runs
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
       REDIS_HOST: redis
@@ -51,6 +71,25 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      s3:
+        condition: service_healthy
+
+  # order processing (payment, outbox relay, unpaid-order expiry) as a separate process;
+  # scale with: docker compose up -d --scale worker=3
+  worker:
+    image: marketplace-backend
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    env_file: .env
+    environment: *backend-env
+    volumes:
+      - uploads:/app/uploads
+    healthcheck:
+      disable: true
+    depends_on:
+      # the API container applies migrations before it reports healthy
+      backend:
+        condition: service_healthy
 
   frontend:
     build:
@@ -60,7 +99,7 @@ services:
         VITE_SUPPORT_PHONE: ${VITE_SUPPORT_PHONE:-}
         VITE_SUPPORT_EMAIL: ${VITE_SUPPORT_EMAIL:-}
     ports:
-      - "${FRONTEND_PORT:-8080}:80"
+      - "${FRONTEND_PORT:-8080}:8080"
     depends_on:
       backend:
         condition: service_healthy
@@ -68,4 +107,5 @@ services:
 volumes:
   pg_data:
   redis_data:
+  s3_data:
   uploads:

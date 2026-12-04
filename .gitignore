@@ -1,26 +1,23 @@
-# Dependencies
 node_modules
 
-# Build output
 dist
 storybook-static
 coverage
 *.tsbuildinfo
 
-# Env (keep the example)
 .env
 .env.*
 !.env.example
 
-# Backend
 backend/uploads
 backend/src/generated
 
-# Logs
 *.log
 
-# OS / editors
 .DS_Store
 .idea
 .vscode/*
 !.vscode/extensions.json
+
+frontend/playwright-report/
+frontend/test-results/

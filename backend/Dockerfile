@@ -22,5 +22,6 @@ USER node
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 \
   CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1
-# Apply migrations → idempotent seed → start the API (the BullMQ worker runs in-process)
+# Apply migrations → idempotent seed → start the API.
+# The order worker uses the same image with: node dist/worker.js
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/infrastructure/prisma/seed.js && node dist/main.js"]

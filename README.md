@@ -30,6 +30,8 @@ docker compose up --build
 
 Backend на старті сам накатує міграції і створює адміна.
 
+Картинки йдуть у S3-сервіс з compose. Інший S3 (AWS, R2): ключі в `S3_*`, адреса в `DOCKER_S3_ENDPOINT` (для AWS — порожня).
+
 Демо-дані (32 товари, 8 покупців, ~120 замовлень за 60 днів):
 
 ```bash
@@ -40,7 +42,7 @@ docker compose exec backend node dist/infrastructure/prisma/seed-demo.js
 
 ### Без Docker
 
-Node 24. У `.env` хости на `localhost` (`S3_ENDPOINT=http://localhost:8333` або `STORAGE_DRIVER=local`).
+Node 24. У `.env` хости на `localhost` (S3 уже так у `.env.example`; без S3 — `STORAGE_DRIVER=local`). Контейнери compose все одно ходять у свої сервіси.
 
 ```bash
 docker compose up -d postgres redis s3

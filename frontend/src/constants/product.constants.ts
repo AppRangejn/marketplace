@@ -30,4 +30,5 @@ export const ALLOWED_IMAGE_TYPES = [
 ];
 export const MAX_IMAGE_SIZE_MB = 5;
 export const SEARCH_SUGGESTIONS_LIMIT = 6;
+export const SEARCH_MAX_LENGTH = 100;
 export const SIMILAR_PRODUCTS_LIMIT = 4;

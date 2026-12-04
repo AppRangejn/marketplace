@@ -17,6 +17,7 @@ import { getErrorMessage, getFieldErrors } from '../../utils/errors';
 import {
   fromAddress,
   toAddressInput,
+  toFormErrors,
   type AddressFormValues,
 } from '../../validation';
 import { AddressForm } from '../forms/AddressForm';
@@ -50,7 +51,7 @@ export function AddressFormDialog({
       : await createAddress(input);
     setSubmitting(false);
     if ('error' in result) {
-      const fieldErrors = getFieldErrors(result.error);
+      const fieldErrors = toFormErrors(getFieldErrors(result.error));
       if (Object.keys(fieldErrors).length) helpers.setErrors(fieldErrors);
       else
         notify.error(

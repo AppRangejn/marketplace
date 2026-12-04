@@ -136,6 +136,7 @@ export default function AdminOrdersPage() {
             sx={{ flex: 1, minWidth: { md: 240 } }}
             fullWidth={false}
             slotProps={{
+              htmlInput: { maxLength: 254 },
               input: {
                 startAdornment: (
                   <InputAdornment position="start">

@@ -7,7 +7,7 @@ import { categorySchema } from './category.schema';
 import { dateRangeSchema, priceRangeSchema } from './filters.schema';
 import { loginSchema, registerSchema } from './auth.schema';
 import { orderStatusSchema } from './order.schema';
-import { toAddressInput } from './address.schema';
+import { toAddressInput, toFormErrors } from './address.schema';
 import {
   createProductSchema,
   EMPTY_PRODUCT_FORM,
@@ -160,6 +160,12 @@ describe('admin schemas', () => {
       label: '',
       phone: '+380501234567',
     });
+  });
+
+  it('maps API address field errors onto form fields', () => {
+    expect(
+      toFormErrors({ recipientName: 'a', addressLine: 'b', phone: 'c' }),
+    ).toEqual({ fullName: 'a', address: 'b', phone: 'c' });
   });
 
   it('rejects images of a wrong type or size', async () => {

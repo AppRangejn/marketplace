@@ -43,6 +43,19 @@ export const toAddressInput = (v: {
   isDefault: v.isDefault,
 });
 
+const FORM_FIELDS: Record<string, keyof AddressFormValues> = {
+  recipientName: 'fullName',
+  addressLine: 'address',
+};
+
+export const toFormErrors = (errors: Record<string, string>) =>
+  Object.fromEntries(
+    Object.entries(errors).map(([field, message]) => [
+      FORM_FIELDS[field] ?? field,
+      message,
+    ]),
+  );
+
 export const fromAddress = (a: Address) => ({
   fullName: a.recipientName,
   phone: a.phone,

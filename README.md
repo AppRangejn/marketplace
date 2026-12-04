@@ -153,7 +153,7 @@ NEW → PROCESSING → SHIPPED → COMPLETED
 | Auth | `POST /auth/register`, `/login`, `/refresh`, `/logout`, `GET /users/me` |
 | Адреси | CRUD `/users/me/addresses` |
 | Каталог | `GET /products` (пошук, категорія, ціна, наявність, сортування, сторінки), `/products/:id`, `/categories` |
-| Кошик | `GET /cart`, `POST /cart/items`, `PATCH/DELETE /cart/items/:id`, `DELETE /cart`, `POST /cart/merge` |
+| Кошик | `GET /cart`, `POST /cart/items`, `PATCH/DELETE /cart/items/:productId`, `DELETE /cart`, `POST /cart/merge` |
 | Замовлення | `POST /orders`, `GET /orders`, `GET /orders/:id`, `POST /orders/:id/cancel` |
 | Адмін | CRUD товарів (+ картинка) і категорій, замовлення, зміна статусу, аналітика |
 
@@ -169,7 +169,7 @@ NEW → PROCESSING → SHIPPED → COMPLETED
 ## Тести
 
 - backend: 81 unit, 20 e2e на справжніх Postgres + Redis
-- frontend: 49 unit, 53 Storybook-тести
+- frontend: 50 unit, 53 Storybook-тести
 - Playwright: гість → кошик → реєстрація → оплачене замовлення; адмінка
 
 CI на push і PR: lint, typecheck, тести, build, збірка Docker-образів і Playwright проти повного стеку.

@@ -10,7 +10,10 @@ import {
 } from '@mui/material';
 import { useState, type FormEvent } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
-import { SEARCH_SUGGESTIONS_LIMIT } from '../../constants/product.constants';
+import {
+  SEARCH_MAX_LENGTH,
+  SEARCH_SUGGESTIONS_LIMIT,
+} from '../../constants/product.constants';
 import { ROUTES } from '../../constants/routes';
 import { useDebounce } from '../../hooks/useDebounce';
 import { useGetProductsQuery } from '../../store/api/productsApi';
@@ -25,7 +28,9 @@ export function SearchBar() {
   const location = useLocation();
   const [params] = useSearchParams();
   const urlSearch =
-    location.pathname === ROUTES.catalog ? (params.get('search') ?? '') : '';
+    location.pathname === ROUTES.catalog
+      ? (params.get('search') ?? '').slice(0, SEARCH_MAX_LENGTH)
+      : '';
   const [input, setInput] = useState(urlSearch);
   const [syncedSearch, setSyncedSearch] = useState(urlSearch);
   if (syncedSearch !== urlSearch) {
@@ -100,6 +105,10 @@ export function SearchBar() {
             placeholder="Я шукаю…"
             slotProps={{
               ...props.slotProps,
+              htmlInput: {
+                ...props.slotProps.htmlInput,
+                maxLength: SEARCH_MAX_LENGTH,
+              },
               input: {
                 ...props.slotProps.input,
                 startAdornment: (

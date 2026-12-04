@@ -40,6 +40,7 @@ import {
 import {
   PRODUCT_SORT_OPTIONS,
   PRODUCT_STATUS_OPTIONS,
+  SEARCH_MAX_LENGTH,
 } from '../../constants/product.constants';
 import { ROUTES } from '../../constants/routes';
 import { SEARCH_DEBOUNCE_MS } from '../../constants/ui.constants';
@@ -124,6 +125,7 @@ export default function AdminProductsPage() {
             sx={{ flex: 1, minWidth: { md: 240 } }}
             fullWidth={false}
             slotProps={{
+              htmlInput: { maxLength: SEARCH_MAX_LENGTH },
               input: {
                 startAdornment: (
                   <InputAdornment position="start">

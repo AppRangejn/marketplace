@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { CATALOG_PAGE_SIZE, MAX_PAGE } from '../constants/pagination.constants';
+import { SEARCH_MAX_LENGTH } from '../constants/product.constants';
 import type { ProductQuery, ProductSort } from '../types';
 import {
   isUuid,
@@ -21,7 +22,9 @@ export function useCatalogFilters() {
   const filters = useMemo<CatalogFilters>(() => {
     const sort = params.get('sort') as ProductSort | null;
     return {
-      search: params.get('search')?.trim() || undefined,
+      search:
+        params.get('search')?.trim().slice(0, SEARCH_MAX_LENGTH).trim() ||
+        undefined,
       categoryId: isUuid(params.get('categoryId'))
         ? (params.get('categoryId') ?? undefined)
         : undefined,

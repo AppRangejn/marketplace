@@ -1,19 +1,35 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { parseEnv } from 'node:util';
 import { defineConfig, devices } from '@playwright/test';
 
-const rootEnvFile = new URL('../.env', import.meta.url);
-const rootEnv = existsSync(rootEnvFile)
-  ? parseEnv(readFileSync(rootEnvFile, 'utf8'))
-  : {};
+function readEnvFile(file: URL): Record<string, string> {
+  if (!existsSync(file)) return {};
+  const vars: Record<string, string> = {};
+  for (const raw of readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) continue;
+    const key = line.slice(0, eq).trim();
+    const value = line.slice(eq + 1).trim();
+    vars[key] = value.replace(/^(['"])(.*)\1$/, '$2');
+  }
+  return vars;
+}
+
+const rootEnv = readEnvFile(new URL('../.env', import.meta.url));
 
 const setDefault = (key: string, value: string | undefined) => {
   if (!process.env[key] && value) process.env[key] = value;
 };
 
+const seedPassword = rootEnv.SEED_ADMIN_PASSWORD;
 setDefault('E2E_ADMIN_EMAIL', rootEnv.SEED_ADMIN_EMAIL);
-setDefault('E2E_ADMIN_PASSWORD', rootEnv.SEED_ADMIN_PASSWORD);
-setDefault('E2E_BASE_URL', `http://localhost:${rootEnv.FRONTEND_PORT || 8080}`);
+setDefault(
+  'E2E_ADMIN_PASSWORD',
+  seedPassword?.startsWith('change-me') ? undefined : seedPassword,
+);
+const port = process.env.FRONTEND_PORT || rootEnv.FRONTEND_PORT || '8080';
+setDefault('E2E_BASE_URL', `http://localhost:${port}`);
 
 export default defineConfig({
   testDir: './e2e',

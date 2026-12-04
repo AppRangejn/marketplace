@@ -19,5 +19,7 @@ backend/src/generated
 .vscode/*
 !.vscode/extensions.json
 
-playwright-report/
-test-results/
+/frontend/playwright-report/
+/frontend/test-results/
+/playwright-report/
+/test-results/

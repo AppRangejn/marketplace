@@ -137,10 +137,7 @@ jobs:
 
       - name: Run Playwright
         working-directory: frontend
-        run: |
-          export E2E_ADMIN_EMAIL=$(grep ^SEED_ADMIN_EMAIL ../.env | cut -d= -f2-)
-          export E2E_ADMIN_PASSWORD=$(grep ^SEED_ADMIN_PASSWORD ../.env | cut -d= -f2-)
-          npm run test:e2e
+        run: npm run test:e2e
 
       - name: Service logs
         if: failure()

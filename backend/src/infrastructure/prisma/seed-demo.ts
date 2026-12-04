@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import { config } from 'dotenv';
 import { PrismaPg } from '@prisma/adapter-pg';
 import bcrypt from 'bcryptjs';
 import { Redis } from 'ioredis';
@@ -14,6 +14,8 @@ import { buildConfig } from '../../config/configuration.js';
 import { validateEnv } from '../../config/env.validation.js';
 import { UPLOADS_URL_PREFIX } from '../storage/file-storage.service.js';
 import { createStorageDriver } from '../storage/storage-driver.js';
+
+config({ path: ['.env', '../.env'], quiet: true });
 
 const DEMO_PASSWORD = 'Demo12345';
 const HISTORY_DAYS = 60;

@@ -63,6 +63,8 @@ services:
       # always talk to the compose services, whatever .env says for host runs
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
       REDIS_HOST: redis
+      # REDIS_PORT in .env is the host-side port; inside the network Redis is always on 6379
+      REDIS_PORT: 6379
       # compose S3 service by default; set DOCKER_S3_ENDPOINT to another URL, or to empty for AWS S3
       S3_ENDPOINT: ${DOCKER_S3_ENDPOINT-http://s3:8333}
     # no published port: the API is reachable only through nginx (frontend), which sets X-Forwarded-For

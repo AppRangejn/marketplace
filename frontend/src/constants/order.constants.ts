@@ -25,14 +25,6 @@ export const ORDER_STATUS_COLORS: Record<OrderStatus, ChipProps['color']> = {
   CANCELLED: 'error',
 };
 
-export const ORDER_STATUS_HINTS: Record<OrderStatus, string> = {
-  NEW: 'Замовлення прийняте, оплата обробляється',
-  PROCESSING: 'Оплату підтверджено, готуємо до відправлення',
-  SHIPPED: 'Замовлення в дорозі',
-  COMPLETED: 'Замовлення отримане',
-  CANCELLED: 'Замовлення скасоване',
-};
-
 export const ORDER_FLOW: OrderStatus[] = [
   'NEW',
   'PROCESSING',

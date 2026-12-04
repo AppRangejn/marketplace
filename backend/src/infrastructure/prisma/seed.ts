@@ -1,7 +1,9 @@
-import 'dotenv/config';
+import { config } from 'dotenv';
 import { PrismaPg } from '@prisma/adapter-pg';
 import bcrypt from 'bcryptjs';
 import { PrismaClient, Role } from '../../generated/prisma/client.js';
+
+config({ path: ['.env', '../.env'], quiet: true });
 
 const MIN_PASSWORD_LENGTH = 8;
 

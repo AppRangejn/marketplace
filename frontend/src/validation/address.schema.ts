@@ -62,6 +62,3 @@ export const sameAddress = (
     norm(a.addressLine) === norm(v.address)
   );
 };
-
-export const formatAddress = (a: Address) =>
-  `${a.recipientName}, ${a.phone}, ${a.city}, ${a.addressLine}`;

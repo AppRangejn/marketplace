@@ -13,7 +13,12 @@ import { LIST_ID } from './tags';
 export const ordersApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
     checkout: build.mutation<Order, CheckoutRequest>({
-      query: (body) => ({ url: '/orders', method: 'POST', body }),
+      query: ({ idempotencyKey, ...body }) => ({
+        url: '/orders',
+        method: 'POST',
+        body,
+        headers: { 'Idempotency-Key': idempotencyKey },
+      }),
       invalidatesTags: ['Cart', 'Product', { type: 'Order', id: LIST_ID }],
     }),
     getMyOrders: build.query<Paginated<Order>, OrderQuery>({

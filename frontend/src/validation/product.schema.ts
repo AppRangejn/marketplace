@@ -21,7 +21,7 @@ export interface ProductFormValues {
   imageFile: File | null;
 }
 
-const HTTP_URL = /^https?:\/\/[^\s/$.?#].[^\s]*$/i;
+const HTTPS_URL = /^https:\/\/[^\s/$.?#].[^\s]*$/i;
 
 const hasMaxTwoDecimals = (v: number | undefined) =>
   v === undefined || Math.round(v * 100) === v * 100;
@@ -61,7 +61,7 @@ export const productSchema = yup.object({
     .max(2048, MSG.max(2048))
     .when('imageSource', {
       is: 'url',
-      then: (s) => s.test('http-url', MSG.url, (v) => !v || HTTP_URL.test(v)),
+      then: (s) => s.test('http-url', MSG.url, (v) => !v || HTTPS_URL.test(v)),
     }),
   imageFile: yup
     .mixed<File>()

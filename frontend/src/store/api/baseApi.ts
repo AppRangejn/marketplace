@@ -27,6 +27,31 @@ const rawBaseQuery = fetchBaseQuery({
 
 const NO_REAUTH_ENDPOINTS = new Set(['login', 'register', 'logout']);
 
+const SERIAL_ENDPOINTS = new Set([
+  'getCart',
+  'addCartItem',
+  'updateCartItem',
+  'removeCartItem',
+  'clearCart',
+  'mergeCart',
+]);
+let serialQueue: Promise<unknown> = Promise.resolve();
+
+const serializedBaseQuery: BaseQueryFn<
+  string | FetchArgs,
+  unknown,
+  FetchBaseQueryError
+> = (args, api, extraOptions) => {
+  if (!SERIAL_ENDPOINTS.has(api.endpoint)) {
+    return baseQueryWithReauth(args, api, extraOptions);
+  }
+  const run = serialQueue.then(() =>
+    baseQueryWithReauth(args, api, extraOptions),
+  );
+  serialQueue = run.catch(() => undefined);
+  return run;
+};
+
 const baseQueryWithReauth: BaseQueryFn<
   string | FetchArgs,
   unknown,
@@ -46,6 +71,7 @@ const baseQueryWithReauth: BaseQueryFn<
       result = await rawBaseQuery(args, api, extraOptions);
     } else {
       api.dispatch(loggedOut());
+      api.dispatch(baseApi.util.resetApiState());
       api.dispatch(
         notify({
           severity: 'warning',
@@ -60,7 +86,7 @@ const baseQueryWithReauth: BaseQueryFn<
 
 export const baseApi = createApi({
   reducerPath: 'api',
-  baseQuery: baseQueryWithReauth,
+  baseQuery: serializedBaseQuery,
   tagTypes: TAG_TYPES,
   endpoints: () => ({}),
 });

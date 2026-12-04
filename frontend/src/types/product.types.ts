@@ -30,6 +30,7 @@ export interface ProductQuery extends PaginationQuery {
   maxPrice?: number;
   inStock?: boolean;
   sort?: ProductSort;
+  ids?: string;
 }
 
 export interface AdminProductQuery extends ProductQuery {
@@ -40,7 +41,8 @@ export interface ProductInput {
   name: string;
   description: string;
   price: number;
-  stock: number;
+  stock?: number;
+  expectedStock?: number;
   categoryId: string;
   imageUrl?: string | null;
   isActive?: boolean;

@@ -2,6 +2,8 @@ import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
 import type {
   AddCartItemRequest,
   Cart,
+  GuestCartLine,
+  MergeCartResponse,
   UpdateCartItemRequest,
 } from '../../types';
 import {
@@ -27,21 +29,28 @@ interface CartLifecycleApi {
   queryFulfilled: Promise<{ data: Cart }>;
 }
 
+let latestCartMutation = 0;
+
 function optimisticCart<Arg>(recipe: (arg: Arg, cart: Cart) => Cart) {
   return async (
     arg: Arg,
     { dispatch, queryFulfilled }: CartLifecycleApi,
   ): Promise<void> => {
+    const mutationId = ++latestCartMutation;
     const patch = dispatch(
       cartQueryApi.util.updateQueryData('getCart', undefined, (draft) =>
         recipe(arg, draft ?? EMPTY_CART),
       ),
     );
+    const isLatest = () => mutationId === latestCartMutation;
     try {
       const { data } = await queryFulfilled;
-      dispatch(cartQueryApi.util.upsertQueryData('getCart', undefined, data));
+      if (isLatest()) {
+        dispatch(cartQueryApi.util.upsertQueryData('getCart', undefined, data));
+      }
     } catch {
-      patch.undo();
+      if (isLatest()) patch.undo();
+      else dispatch(cartQueryApi.util.invalidateTags(['Cart']));
     }
   };
 }
@@ -79,6 +88,23 @@ export const cartApi = cartQueryApi.injectEndpoints({
         removeFromCartOptimistic(cart, productId),
       ),
     }),
+    mergeCart: build.mutation<MergeCartResponse, GuestCartLine[]>({
+      query: (items) => ({
+        url: '/cart/merge',
+        method: 'POST',
+        body: { items },
+      }),
+      async onQueryStarted(_items, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          dispatch(
+            cartQueryApi.util.upsertQueryData('getCart', undefined, data.cart),
+          );
+        } catch {
+          dispatch(cartQueryApi.util.invalidateTags(['Cart']));
+        }
+      },
+    }),
     clearCart: build.mutation<Cart, void>({
       query: () => ({ url: '/cart', method: 'DELETE' }),
       onQueryStarted: optimisticCart<void>(() => EMPTY_CART),
@@ -92,4 +118,5 @@ export const {
   useUpdateCartItemMutation,
   useRemoveCartItemMutation,
   useClearCartMutation,
+  useMergeCartMutation,
 } = cartApi;

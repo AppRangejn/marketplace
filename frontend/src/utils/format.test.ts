@@ -74,7 +74,7 @@ describe('API errors', () => {
 
   it('maps backend validation details to Formik errors', () => {
     expect(getFieldErrors(validation)).toEqual({
-      email: 'email must be an email',
+      email: 'Введіть коректний email',
     });
   });
 
@@ -107,7 +107,21 @@ describe('API errors', () => {
       "Немає з'єднання",
     );
     expect(getErrorTitle({ status: 503, data: null })).toBe('Помилка сервера');
-    expect(getErrorMessage(validation)).toBe('Validation failed');
+    expect(getErrorMessage(validation)).toBe(
+      'Перевірте правильність заповнення полів',
+    );
+    expect(
+      getErrorMessage({
+        status: 409,
+        data: { statusCode: 409, message: 'At most 99 units per product' },
+      }),
+    ).toBe('Не більше 99 шт. одного товару');
+    expect(
+      getErrorMessage({
+        status: 400,
+        data: { statusCode: 400, message: 'Some unknown english text' },
+      }),
+    ).toBe('Перевірте введені дані');
     expect(getErrorMessage({ status: 429, data: null })).toMatch(/забагато/i);
   });
 });

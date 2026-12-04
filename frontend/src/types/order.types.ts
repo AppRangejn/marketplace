@@ -53,8 +53,10 @@ export interface AdminOrderQuery extends OrderQuery {
 }
 
 export interface CheckoutRequest {
+  idempotencyKey: string;
   shippingAddress: string;
   comment?: string;
+  expectedTotal?: number;
 }
 
 export interface UpdateOrderStatusRequest {

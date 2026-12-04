@@ -32,3 +32,20 @@ export interface UpdateCartItemRequest {
   productId: string;
   quantity: number;
 }
+
+export interface GuestCartLine {
+  productId: string;
+  quantity: number;
+}
+
+export interface CartAdjustment {
+  productId: string;
+  requested: number;
+  quantity: number;
+  reason: 'unavailable' | 'limited';
+}
+
+export interface MergeCartResponse {
+  cart: Cart;
+  adjustments: CartAdjustment[];
+}

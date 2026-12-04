@@ -8,5 +8,5 @@ export const MSG = {
   positive: 'Має бути більше нуля',
   nonNegative: 'Не може бути відʼємним',
   maxValue: (n: number) => `Не більше ${n}`,
-  url: 'Введіть коректне посилання (http/https)',
+  url: 'Введіть коректне посилання, що починається з https://',
 };

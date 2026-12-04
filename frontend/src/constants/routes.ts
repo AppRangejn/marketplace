@@ -8,6 +8,7 @@ export const ROUTES = {
   register: '/register',
   account: '/account',
   accountOrders: '/account/orders',
+  accountAddresses: '/account/addresses',
   accountOrder: (id = ':id') => `/account/orders/${id}`,
   admin: '/admin',
   adminProducts: '/admin/products',

@@ -83,7 +83,11 @@ describe('checkout schema', () => {
   });
 
   it('builds the single address string the API expects (≤ 300 chars)', () => {
-    const address = buildShippingAddress({ ...valid, paymentMethod: 'card' });
+    const address = buildShippingAddress({
+      ...valid,
+      paymentMethod: 'card',
+      saveAddress: false,
+    });
     expect(address).toBe('Іван Петренко, +380501234567, Київ, вул. Хрещатик 1');
     expect(address.length).toBeLessThanOrEqual(300);
   });

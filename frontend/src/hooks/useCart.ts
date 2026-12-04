@@ -1,9 +1,13 @@
 import { useCallback } from 'react';
-import { useLocation, useNavigate } from 'react-router';
-import { ROUTES } from '../constants/routes';
 import { useAddCartItemMutation, useGetCartQuery } from '../store/api/cartApi';
+import {
+  guestItemAdded,
+  selectGuestItems,
+  selectGuestQuantity,
+} from '../store/slice/guestCart.slice';
 import type { Product } from '../types';
 import { getCartQuantity } from '../utils/cart';
+import { useAppDispatch, useAppSelector } from './store.hooks';
 import { useAuth } from './useAuth';
 import { useNotify } from './useNotify';
 
@@ -14,8 +18,9 @@ export function useCart() {
   });
   const [addItem, { isLoading: isAdding }] = useAddCartItemMutation();
   const notify = useNotify();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const dispatch = useAppDispatch();
+  const guestItems = useAppSelector(selectGuestItems);
+  const guestQuantity = useAppSelector(selectGuestQuantity);
 
   const addToCart = useCallback(
     async (
@@ -23,12 +28,15 @@ export function useCart() {
       quantity = 1,
     ) => {
       if (!isAuthenticated) {
-        notify.info(
-          'Увійдіть, щоб купувати',
-          'Після входу ви повернетесь на цю сторінку.',
+        dispatch(
+          guestItemAdded({
+            productId: product.id,
+            quantity,
+            max: product.stock,
+          }),
         );
-        navigate(ROUTES.login, { state: { from: location } });
-        return false;
+        notify.success('Додано в кошик', product.name);
+        return true;
       }
       const result = await addItem({
         productId: product.id,
@@ -44,7 +52,7 @@ export function useCart() {
       notify.success('Додано в кошик', product.name);
       return true;
     },
-    [addItem, isAuthenticated, location, navigate, notify],
+    [addItem, dispatch, isAuthenticated, notify],
   );
 
   return {
@@ -52,8 +60,11 @@ export function useCart() {
     isLoading,
     isAdding,
     canBuy: isCustomer || !isAuthenticated,
-    totalQuantity: cart?.totalQuantity ?? 0,
-    quantityOf: (productId: string) => getCartQuantity(cart, productId),
+    totalQuantity: isAuthenticated ? (cart?.totalQuantity ?? 0) : guestQuantity,
+    quantityOf: (productId: string) =>
+      isAuthenticated
+        ? getCartQuantity(cart, productId)
+        : (guestItems.find((i) => i.productId === productId)?.quantity ?? 0),
     addToCart,
   };
 }

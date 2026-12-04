@@ -1,5 +1,6 @@
 import type { SerializedError } from '@reduxjs/toolkit';
 import type { FetchBaseQueryError } from '@reduxjs/toolkit/query';
+import { translateApiMessage, translateFieldError } from './error-messages';
 import type {
   ApiErrorBody,
   StockShortage,
@@ -69,9 +70,7 @@ export function getErrorMessage(
   if (status === 429)
     return 'Забагато спроб. Зачекайте хвилину і спробуйте знову.';
   const body = getErrorBody(error);
-  if (body?.message) return body.message;
-  if (error && 'message' in error && typeof error.message === 'string')
-    return error.message;
+  if (body?.message) return translateApiMessage(body.message, status);
   return fallback;
 }
 
@@ -83,7 +82,7 @@ export function getFieldErrors(error: RequestError): Record<string, string> {
       .filter(
         (d) => d && typeof d.field === 'string' && Array.isArray(d.errors),
       )
-      .map((d) => [d.field, d.errors[0]]),
+      .map((d) => [d.field, translateFieldError(d.errors[0])]),
   );
 }
 
@@ -91,4 +90,21 @@ export function getStockShortages(error: RequestError): StockShortage[] {
   const details = getErrorBody(error)?.details as
     { items?: StockShortage[] } | undefined;
   return Array.isArray(details?.items) ? details.items : [];
+}
+
+export interface StockConflict {
+  expectedStock: number;
+  currentStock: number;
+}
+
+export function getStockConflict(error: RequestError): StockConflict | null {
+  if (getErrorStatus(error) !== 409) return null;
+  const details = getErrorBody(error)?.details as
+    Partial<StockConflict & { field: string }> | undefined;
+  return details?.field === 'stock' && typeof details.currentStock === 'number'
+    ? {
+        expectedStock: details.expectedStock ?? 0,
+        currentStock: details.currentStock,
+      }
+    : null;
 }

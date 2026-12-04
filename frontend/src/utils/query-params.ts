@@ -15,7 +15,8 @@ export function parseNumberParam(value: string | null): number | undefined {
 export function parsePositiveInt(
   value: string | null,
   fallback: number,
+  max = Number.MAX_SAFE_INTEGER,
 ): number {
   const n = Number(value);
-  return Number.isInteger(n) && n > 0 ? n : fallback;
+  return Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback;
 }

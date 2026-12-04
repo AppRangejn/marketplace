@@ -1,10 +1,12 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
+import { escapeLike } from '../../common/utils/like.util.js';
 import {
   buildPaginationMeta,
   toSkipTake,
@@ -16,6 +18,7 @@ import {
 } from '../../infrastructure/storage/file-storage.service.js';
 import { CategoriesService } from '../categories/categories.service.js';
 import {
+  FULL_TEXT_MAX_WORDS,
   PRODUCT_SORT_ORDER,
   ProductStatusFilter,
 } from './constants/products.constants.js';
@@ -86,13 +89,29 @@ export class ProductsService {
     const existing = await this.getForAdmin(id);
     if (dto.categoryId) await this.assertCategory(dto.categoryId);
 
-    const product = await this.products.update(id, dto);
+    const { expectedStock, ...data } = dto;
+    const guardStock = data.stock !== undefined && expectedStock !== undefined;
+    const product = guardStock
+      ? await this.products.updateIfStock(id, expectedStock, data)
+      : await this.products.update(id, data);
+    if (!product) {
+      const current = await this.getForAdmin(id);
+      throw new ConflictException({
+        message:
+          'Stock was changed by another operation (e.g. a purchase) while you were editing',
+        details: {
+          field: 'stock',
+          expectedStock,
+          currentStock: current.stock,
+        },
+      });
+    }
     if (dto.imageUrl !== undefined && dto.imageUrl !== existing.imageUrl) {
       await this.storage.removeByUrl(existing.imageUrl);
     }
     await this.cache.invalidate();
     this.logger.log(
-      { event: 'product.updated', productId: id, fields: Object.keys(dto) },
+      { event: 'product.updated', productId: id, fields: Object.keys(data) },
       'Product updated',
     );
     return ProductResponseDto.from(product);
@@ -131,7 +150,10 @@ export class ProductsService {
     const { page, limit } = query;
     const { skip, take } = toSkipTake(page, limit);
     const { items, total } = await this.products.findPage(
-      { ...baseWhere, ...buildCatalogFilter(query) },
+      {
+        ...baseWhere,
+        ...buildCatalogFilter(query, await this.fullTextMatches(query.search)),
+      },
       PRODUCT_SORT_ORDER[query.sort],
       skip,
       take,
@@ -140,6 +162,11 @@ export class ProductsService {
       items: items.map((p) => ProductResponseDto.from(p)),
       meta: buildPaginationMeta(page, limit, total),
     };
+  }
+
+  private async fullTextMatches(search: string | undefined): Promise<string[]> {
+    const tsQuery = search ? toPrefixTsQuery(search) : null;
+    return tsQuery ? this.products.findIdsByFullText(tsQuery) : [];
   }
 
   private async assertCategory(categoryId: string): Promise<void> {
@@ -151,17 +178,32 @@ export class ProductsService {
 
 export function buildCatalogFilter(
   query: ProductQueryDto,
+  fullTextIds: string[] = [],
 ): Prisma.ProductWhereInput {
-  const { search, categoryId, minPrice, maxPrice, inStock } = query;
+  const { search, categoryId, minPrice, maxPrice, inStock, ids } = query;
   if (minPrice !== undefined && maxPrice !== undefined && minPrice > maxPrice) {
     throw new BadRequestException('minPrice must not be greater than maxPrice');
   }
   return {
-    ...(search && { name: { contains: search, mode: 'insensitive' } }),
+    ...(search && {
+      OR: [
+        { name: { contains: escapeLike(search), mode: 'insensitive' } },
+        ...(fullTextIds.length ? [{ id: { in: fullTextIds } }] : []),
+      ],
+    }),
+    ...(ids?.length && { id: { in: ids } }),
     ...(categoryId && { categoryId }),
     ...((minPrice !== undefined || maxPrice !== undefined) && {
       price: { gte: minPrice, lte: maxPrice },
     }),
     ...(inStock && { stock: { gt: 0 } }),
   };
+}
+
+export function toPrefixTsQuery(search: string): string | null {
+  const words = search
+    .toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu)
+    ?.slice(0, FULL_TEXT_MAX_WORDS);
+  return words?.length ? words.map((w) => `${w}:*`).join(' & ') : null;
 }

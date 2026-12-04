@@ -7,6 +7,7 @@ import {
 import { Prisma } from '../../generated/prisma/client.js';
 import { slugify } from '../../common/utils/slug.util.js';
 import { CatalogCacheService } from '../../infrastructure/cache/catalog-cache.service.js';
+import { FileStorageService } from '../../infrastructure/storage/file-storage.service.js';
 import { CategoriesRepository } from './categories.repository.js';
 import { CategoryResponseDto } from './dto/category-response.dto.js';
 import { CreateCategoryDto } from './dto/create-category.dto.js';
@@ -19,6 +20,7 @@ export class CategoriesService {
   constructor(
     private readonly categories: CategoriesRepository,
     private readonly cache: CatalogCacheService,
+    private readonly storage: FileStorageService,
   ) {}
 
   findAll(): Promise<CategoryResponseDto[]> {
@@ -55,8 +57,10 @@ export class CategoriesService {
     dto: UpdateCategoryDto,
   ): Promise<CategoryResponseDto> {
     await this.assertExists(id);
+    const data =
+      dto.name && !dto.slug ? { ...dto, slug: slugify(dto.name) } : dto;
     const category = await this.withUniqueCheck(() =>
-      this.categories.update(id, dto),
+      this.categories.update(id, data),
     );
     await this.cache.invalidate();
     this.logger.log(
@@ -68,14 +72,21 @@ export class CategoriesService {
 
   async remove(id: string): Promise<void> {
     await this.assertExists(id);
-    const productsCount = await this.categories.countProducts(id);
-    if (productsCount > 0) {
+    const result = await this.categories.deleteWithArchivedProducts(id);
+    if (!result.deleted) {
       throw new ConflictException({
-        message: 'Category has products — move or delete them first',
-        details: { productsCount },
+        message: result.activeCount
+          ? 'Category has active products, move or archive them first'
+          : 'Category has archived products with orders, move them to another category first',
+        details: {
+          activeCount: result.activeCount,
+          archivedWithOrders: result.archivedWithOrders,
+        },
       });
     }
-    await this.categories.delete(id);
+    await Promise.all(
+      result.removedImageUrls.map((url) => this.storage.removeByUrl(url)),
+    );
     await this.cache.invalidate();
     this.logger.log(
       { event: 'category.deleted', categoryId: id },

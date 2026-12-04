@@ -28,8 +28,6 @@ import {
 import { UpdateProductDto } from '../dto/update-product.dto.js';
 import { ProductsService } from '../products.service.js';
 
-const MULTER_MAX_BYTES = 20 * 1024 * 1024;
-
 @ApiTags('Admin / Products')
 @ApiBearerAuth()
 @Roles(Role.ADMIN)
@@ -79,11 +77,7 @@ export class AdminProductsController {
       },
     },
   })
-  @UseInterceptors(
-    FileInterceptor(PRODUCT_IMAGE_FIELD, {
-      limits: { fileSize: MULTER_MAX_BYTES, files: 1 },
-    }),
-  )
+  @UseInterceptors(FileInterceptor(PRODUCT_IMAGE_FIELD))
   uploadImage(
     @Param('id', ParseUUIDPipe) id: string,
     @UploadedFile() file: UploadedImage | undefined,

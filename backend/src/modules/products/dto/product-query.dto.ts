@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsEnum,
   IsNumber,
@@ -11,6 +13,7 @@ import {
 } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto.js';
 import {
+  MAX_IDS_FILTER,
   ProductSort,
   ProductStatusFilter,
 } from '../constants/products.constants.js';
@@ -34,6 +37,20 @@ export class ProductQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsUUID()
   categoryId?: string;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string'
+      ? value
+          .split(',')
+          .map((v) => v.trim())
+          .filter(Boolean)
+      : value,
+  )
+  @IsArray()
+  @ArrayMaxSize(MAX_IDS_FILTER)
+  @IsUUID('all', { each: true })
+  ids?: string[];
 
   @IsOptional()
   @Type(() => Number)

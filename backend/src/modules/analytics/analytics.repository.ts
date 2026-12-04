@@ -64,23 +64,28 @@ export class AnalyticsRepository {
              SUM(oi.quantity * oi.unit_price)   AS revenue
       FROM order_items oi
       JOIN orders o ON o.id = oi.order_id
-      WHERE o.status::text IN (${Prisma.join(statuses)})
+      WHERE o.status IN (${Prisma.join(statuses.map((s) => Prisma.sql`${s}::"OrderStatus"`))})
         AND o.created_at >= ${range.from} AND o.created_at <= ${range.to}
       GROUP BY oi.product_id
       ORDER BY units_sold DESC, revenue DESC
       LIMIT ${limit}`;
   }
 
-  salesByDay(range: DateRange, statuses: readonly OrderStatus[]) {
+  salesByDay(
+    range: DateRange,
+    statuses: readonly OrderStatus[],
+    timeZone: string,
+  ) {
     return this.prisma.$queryRaw<DailySalesRow[]>`
       SELECT to_char(d.day, 'YYYY-MM-DD')        AS date,
              COALESCE(SUM(o.total_amount), 0)    AS revenue,
              COUNT(o.id)::int                    AS orders
-      FROM generate_series(${range.from}::timestamp::date, ${range.to}::timestamp::date, interval '1 day') AS d(day)
+      FROM generate_series(${range.fromDay}::date, ${range.toDay}::date, interval '1 day') AS d(day)
       LEFT JOIN orders o
-        ON o.created_at >= d.day
-       AND o.created_at < d.day + interval '1 day'
-       AND o.status::text IN (${Prisma.join(statuses)})
+        ON o.created_at >= ${range.from}
+       AND o.created_at <= ${range.to}
+       AND ((o.created_at AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone})::date = d.day::date
+       AND o.status IN (${Prisma.join(statuses.map((s) => Prisma.sql`${s}::"OrderStatus"`))})
       GROUP BY d.day
       ORDER BY d.day`;
   }

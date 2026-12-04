@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
 import {
   BadRequestException,
   Injectable,
@@ -9,6 +7,11 @@ import {
 } from '@nestjs/common';
 import { AppConfigService } from '../../config/app-config.service.js';
 import { detectImageType } from './image-signature.util.js';
+import {
+  createStorageDriver,
+  StorageDriver,
+  StoredObject,
+} from './storage-driver.js';
 
 export interface UploadedImage {
   buffer: Buffer;
@@ -17,24 +20,34 @@ export interface UploadedImage {
 }
 
 export const UPLOADS_URL_PREFIX = '/uploads/';
+export const UPLOAD_FILE_PATTERN = /^[\w-]{1,100}\.(jpg|png|gif|webp|svg)$/;
+
+export const UPLOAD_CONTENT_TYPES: Record<string, string> = {
+  jpg: 'image/jpeg',
+  png: 'image/png',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+};
 
 @Injectable()
 export class FileStorageService implements OnModuleInit {
   private readonly logger = new Logger(FileStorageService.name);
-  private readonly dir: string;
+  private readonly driver: StorageDriver;
   private readonly maxSize: number;
+  private readonly publicPrefix: string;
 
   constructor(config: AppConfigService) {
-    this.dir = resolve(config.get('upload').dir);
+    const storage = config.get('storage');
+    this.driver = createStorageDriver(storage);
     this.maxSize = config.get('upload').maxSizeBytes;
+    this.publicPrefix = storage.publicUrl
+      ? `${storage.publicUrl}/`
+      : UPLOADS_URL_PREFIX;
   }
 
   async onModuleInit(): Promise<void> {
-    await mkdir(this.dir, { recursive: true });
-  }
-
-  get directory(): string {
-    return this.dir;
+    await this.driver.init();
   }
 
   async saveImage(file: UploadedImage | undefined): Promise<string> {
@@ -52,15 +65,30 @@ export class FileStorageService implements OnModuleInit {
       );
 
     const fileName = `${randomUUID()}.${type.extension}`;
-    await writeFile(join(this.dir, fileName), file.buffer);
-    return `${UPLOADS_URL_PREFIX}${fileName}`;
+    await this.driver.put(fileName, file.buffer, type.mime);
+    return `${this.publicPrefix}${fileName}`;
+  }
+
+  read(fileName: string): Promise<StoredObject | null> {
+    if (!UPLOAD_FILE_PATTERN.test(fileName)) return Promise.resolve(null);
+    return this.driver.get(fileName);
   }
 
   async removeByUrl(url: string | null | undefined): Promise<void> {
-    if (!url?.startsWith(UPLOADS_URL_PREFIX)) return;
-    const fileName = basename(url);
-    await unlink(join(this.dir, fileName)).catch((err: Error) =>
-      this.logger.warn(`Could not remove ${fileName}: ${err.message}`),
+    const fileName = this.ownFileName(url);
+    if (!fileName) return;
+    await this.driver
+      .delete(fileName)
+      .catch((err: Error) =>
+        this.logger.warn(`Could not remove ${fileName}: ${err.message}`),
+      );
+  }
+
+  private ownFileName(url: string | null | undefined): string | null {
+    const prefix = [this.publicPrefix, UPLOADS_URL_PREFIX].find((p) =>
+      url?.startsWith(p),
     );
+    const fileName = prefix ? url!.slice(prefix.length) : null;
+    return fileName && UPLOAD_FILE_PATTERN.test(fileName) ? fileName : null;
   }
 }

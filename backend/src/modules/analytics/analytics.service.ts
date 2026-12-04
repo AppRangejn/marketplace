@@ -8,6 +8,7 @@ import {
 import { toMoney } from '../../common/utils/money.util.js';
 import { DateRangeQueryDto } from '../../common/dto/date-range-query.dto.js';
 import { REVENUE_STATUSES } from '../orders/constants/orders.constants.js';
+import { AppConfigService } from '../../config/app-config.service.js';
 import { AnalyticsRepository } from './analytics.repository.js';
 import {
   DEFAULT_PERIOD_DAYS,
@@ -28,7 +29,14 @@ export interface CsvReport {
 
 @Injectable()
 export class AnalyticsService {
-  constructor(private readonly analytics: AnalyticsRepository) {}
+  private readonly timeZone: string;
+
+  constructor(
+    private readonly analytics: AnalyticsRepository,
+    config: AppConfigService,
+  ) {
+    this.timeZone = config.get('timeZone');
+  }
 
   async summary(query: DateRangeQueryDto): Promise<SalesSummaryDto> {
     const range = this.range(query);
@@ -38,7 +46,8 @@ export class AnalyticsService {
     ]);
     const revenue = new Prisma.Decimal(totals.revenue);
     return {
-      ...range,
+      from: range.from,
+      to: range.to,
       revenue: toMoney(revenue),
       ordersCount: totals.ordersCount,
       averageOrderValue: totals.ordersCount
@@ -56,9 +65,14 @@ export class AnalyticsService {
 
   async salesByDay(query: DateRangeQueryDto): Promise<SalesByDayDto> {
     const range = this.range(query);
-    const rows = await this.analytics.salesByDay(range, REVENUE_STATUSES);
+    const rows = await this.analytics.salesByDay(
+      range,
+      REVENUE_STATUSES,
+      this.timeZone,
+    );
     return {
-      ...range,
+      from: range.from,
+      to: range.to,
       days: rows.map((r) => ({
         date: r.date,
         revenue: toMoney(r.revenue),
@@ -94,9 +108,8 @@ export class AnalyticsService {
       { key: 'unitPrice', header: 'Unit price' },
       { key: 'lineTotal', header: 'Line total' },
     ]);
-    const day = (d: Date) => d.toISOString().slice(0, 10);
     return {
-      fileName: `sales_${day(range.from)}_${day(range.to)}.csv`,
+      fileName: `sales_${range.fromDay}_${range.toDay}.csv`,
       content,
     };
   }
@@ -121,6 +134,7 @@ export class AnalyticsService {
       query.to,
       DEFAULT_PERIOD_DAYS,
       MAX_PERIOD_DAYS,
+      this.timeZone,
     );
   }
 }

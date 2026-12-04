@@ -45,7 +45,7 @@ export class CreateProductDto {
   categoryId: string;
 
   @IsOptional()
-  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
+  @IsUrl({ protocols: ['https'], require_protocol: true })
   @MaxLength(2048)
   imageUrl?: string | null;
 

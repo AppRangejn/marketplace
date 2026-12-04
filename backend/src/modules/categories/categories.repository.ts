@@ -6,6 +6,10 @@ const WITH_ACTIVE_PRODUCTS_COUNT = {
   _count: { select: { products: { where: { isActive: true } } } },
 } satisfies Prisma.CategoryInclude;
 
+export type CategoryDeletion =
+  | { deleted: true; removedImageUrls: string[] }
+  | { deleted: false; activeCount: number; archivedWithOrders: number };
+
 @Injectable()
 export class CategoriesRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -36,11 +40,32 @@ export class CategoriesRepository {
     return this.prisma.category.update({ where: { id }, data });
   }
 
-  delete(id: string): Promise<Category> {
-    return this.prisma.category.delete({ where: { id } });
-  }
-
-  countProducts(id: string): Promise<number> {
-    return this.prisma.product.count({ where: { categoryId: id } });
+  deleteWithArchivedProducts(id: string): Promise<CategoryDeletion> {
+    return this.prisma.$transaction(async (tx) => {
+      const products = await tx.product.findMany({
+        where: { categoryId: id },
+        select: {
+          id: true,
+          isActive: true,
+          imageUrl: true,
+          _count: { select: { orderItems: true } },
+        },
+      });
+      const activeCount = products.filter((p) => p.isActive).length;
+      const archivedWithOrders = products.filter(
+        (p) => !p.isActive && p._count.orderItems > 0,
+      ).length;
+      if (activeCount || archivedWithOrders) {
+        return { deleted: false, activeCount, archivedWithOrders };
+      }
+      await tx.product.deleteMany({ where: { categoryId: id } });
+      await tx.category.delete({ where: { id } });
+      return {
+        deleted: true,
+        removedImageUrls: products
+          .map((p) => p.imageUrl)
+          .filter((url): url is string => !!url),
+      };
+    });
   }
 }

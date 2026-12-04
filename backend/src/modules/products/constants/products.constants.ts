@@ -24,3 +24,7 @@ export enum ProductStatusFilter {
 export const PRODUCT_IMAGE_FIELD = 'image';
 export const MAX_PRODUCT_PRICE = 10_000_000;
 export const MAX_PRODUCT_STOCK = 1_000_000;
+
+export const FULL_TEXT_MAX_WORDS = 8;
+export const FULL_TEXT_MAX_MATCHES = 5000;
+export const MAX_IDS_FILTER = 50;

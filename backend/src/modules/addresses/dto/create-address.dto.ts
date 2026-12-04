@@ -14,10 +14,12 @@ const trim = ({ value }: { value: unknown }) =>
 
 export class CreateAddressDto {
   @IsOptional()
-  @Transform(trim)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() || null : value,
+  )
   @IsString()
   @MaxLength(50)
-  label?: string;
+  label?: string | null;
 
   @Transform(trim)
   @IsString()

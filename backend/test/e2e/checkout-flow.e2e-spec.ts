@@ -593,6 +593,21 @@ describe('Checkout flow (e2e)', () => {
       (await list(token)).filter((a) => a.isDefault).map((a) => a.id),
     ).toEqual([second.id]);
 
+    const relabeled = await ctx
+      .http()
+      .patch(`/api/users/me/addresses/${first.id}`)
+      .set(bearer(token))
+      .send({ label: 'Робота' })
+      .expect(200);
+    expect((relabeled.body as { label: string | null }).label).toBe('Робота');
+    const cleared = await ctx
+      .http()
+      .patch(`/api/users/me/addresses/${first.id}`)
+      .set(bearer(token))
+      .send({ label: '' })
+      .expect(200);
+    expect((cleared.body as { label: string | null }).label).toBeNull();
+
     await ctx
       .http()
       .patch(`/api/users/me/addresses/${first.id}`)

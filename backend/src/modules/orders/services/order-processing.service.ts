@@ -72,6 +72,7 @@ export class OrderProcessingService {
     } catch (err) {
       if (err instanceof ConflictException) {
         if (result.success) {
+          await this.orders.markChargeRefunded(orderId, result.providerRef);
           this.logger.warn(
             {
               event: 'payment.refunded',

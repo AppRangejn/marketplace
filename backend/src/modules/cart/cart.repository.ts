@@ -36,25 +36,54 @@ export class CartRepository {
     });
   }
 
-  getOrCreate(userId: string) {
-    return this.prisma.cart.upsert({
-      where: { userId },
-      create: { userId },
-      update: {},
-    });
+  async getOrCreate(userId: string) {
+    try {
+      return await this.prisma.cart.upsert({
+        where: { userId },
+        create: { userId },
+        update: {},
+      });
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === 'P2002'
+      ) {
+        return this.prisma.cart.findUniqueOrThrow({ where: { userId } });
+      }
+      throw err;
+    }
   }
 
-  findItem(cartId: string, productId: string) {
-    return this.prisma.cartItem.findUnique({
-      where: { cartId_productId: { cartId, productId } },
-    });
-  }
-
-  addQuantity(cartId: string, productId: string, quantity: number) {
-    return this.prisma.cartItem.upsert({
+  addQuantity(
+    cartId: string,
+    productId: string,
+    quantity: number,
+    db: DbClient = this.prisma,
+  ) {
+    return db.cartItem.upsert({
       where: { cartId_productId: { cartId, productId } },
       create: { cartId, productId, quantity },
       update: { quantity: { increment: quantity } },
+    });
+  }
+
+  upsertQuantity(
+    cartId: string,
+    productId: string,
+    quantity: number,
+    db: DbClient,
+  ) {
+    return db.cartItem.upsert({
+      where: { cartId_productId: { cartId, productId } },
+      create: { cartId, productId, quantity },
+      update: { quantity },
+    });
+  }
+
+  findQuantities(cartId: string, db: DbClient) {
+    return db.cartItem.findMany({
+      where: { cartId },
+      select: { productId: true, quantity: true },
     });
   }
 

@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -16,6 +18,7 @@ import { CartService } from './cart.service.js';
 import { AddCartItemDto } from './dto/add-cart-item.dto.js';
 import { CartResponseDto } from './dto/cart-response.dto.js';
 import { UpdateCartItemDto } from './dto/update-cart-item.dto.js';
+import { MergeCartDto, MergeCartResponseDto } from './dto/merge-cart.dto.js';
 
 @ApiTags('Cart')
 @ApiBearerAuth()
@@ -35,6 +38,15 @@ export class CartController {
     @Body() dto: AddCartItemDto,
   ): Promise<CartResponseDto> {
     return this.cartService.addItem(user.id, dto);
+  }
+
+  @Post('merge')
+  @HttpCode(HttpStatus.OK)
+  merge(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: MergeCartDto,
+  ): Promise<MergeCartResponseDto> {
+    return this.cartService.merge(user.id, dto);
   }
 
   @Patch('items/:productId')

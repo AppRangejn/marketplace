@@ -10,6 +10,7 @@ function setup(status: OrderStatus | null, charge: { success: boolean }) {
         status && { id: 'o1', status, totalAmount: new Prisma.Decimal(10) },
       ),
     updatePayment: vi.fn(),
+    markChargeRefunded: vi.fn(),
   };
   const payments = {
     charge: vi
@@ -59,5 +60,6 @@ describe('OrderProcessingService', () => {
     const ctx = setup(OrderStatus.NEW, { success: true });
     ctx.statusService.change.mockRejectedValue(new ConflictException());
     await expect(ctx.service.process('o1')).resolves.toBe('skipped');
+    expect(ctx.orders.markChargeRefunded).toHaveBeenCalledWith('o1', 'ref');
   });
 });

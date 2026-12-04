@@ -57,6 +57,7 @@ function setup(cartLines: Array<{ productId: string; quantity: number }>) {
     clear: vi.fn().mockResolvedValue(undefined),
   };
   const orders = {
+    findByIdempotencyKey: vi.fn().mockResolvedValue(null),
     create: vi.fn(
       async (
         _tx: unknown,
@@ -82,7 +83,7 @@ function setup(cartLines: Array<{ productId: string; quantity: number }>) {
       }),
     ),
   };
-  const queue = { enqueueProcessing: vi.fn().mockResolvedValue(undefined) };
+  const outbox = { add: vi.fn().mockResolvedValue(undefined) };
   const cache = { invalidate: vi.fn().mockResolvedValue(undefined) };
 
   const service = new CheckoutService(
@@ -90,10 +91,10 @@ function setup(cartLines: Array<{ productId: string; quantity: number }>) {
     cart as never,
     products as never,
     orders as never,
-    queue as never,
+    outbox as never,
     cache as never,
   );
-  return { service, products, prisma, cart, orders, queue, cache, tx };
+  return { service, products, prisma, cart, orders, outbox, cache, tx };
 }
 
 describe('CheckoutService', () => {
@@ -125,16 +126,92 @@ describe('CheckoutService', () => {
     expect(ctx.orders.create).toHaveBeenCalledWith(ctx.tx, expect.anything());
   });
 
-  it('enqueues processing and invalidates the catalog cache only after commit', async () => {
+  it('writes the order.created outbox event in the same transaction as the order', async () => {
     const ctx = setup([{ productId: P1, quantity: 1 }]);
     await ctx.service.checkout(USER, { shippingAddress: 'Kyiv' });
 
-    expect(ctx.queue.enqueueProcessing).toHaveBeenCalledWith('order-1');
+    expect(ctx.outbox.add).toHaveBeenCalledWith(ctx.tx, 'order.created', {
+      orderId: 'order-1',
+    });
     expect(ctx.cache.invalidate).toHaveBeenCalled();
-    const committedAt = ctx.prisma.$transaction.mock.invocationCallOrder[0];
-    expect(
-      ctx.queue.enqueueProcessing.mock.invocationCallOrder[0],
-    ).toBeGreaterThan(committedAt);
+  });
+
+  it('returns the existing order for a repeated idempotency key without touching stock', async () => {
+    const ctx = setup([{ productId: P1, quantity: 1 }]);
+    const first = await ctx.service.checkout(
+      USER,
+      { shippingAddress: 'Kyiv' },
+      'key-12345678',
+    );
+    ctx.orders.findByIdempotencyKey.mockResolvedValue(
+      ctx.orders.create.mock.results[0].value,
+    );
+
+    const retry = await ctx.service.checkout(
+      USER,
+      { shippingAddress: 'Kyiv' },
+      'key-12345678',
+    );
+    expect(retry.id).toBe(first.id);
+    expect(ctx.orders.create).toHaveBeenCalledTimes(1);
+    expect(ctx.products.stock[P1].stock).toBe(4);
+  });
+
+  it('returns the winner order when a parallel request with the same key hits the unique index', async () => {
+    const ctx = setup([{ productId: P1, quantity: 1 }]);
+    const winner = await ctx.orders.create(ctx.tx, {
+      items: [],
+      totalAmount: new Prisma.Decimal(10.5),
+    });
+    ctx.orders.create.mockClear();
+    ctx.orders.create.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('unique', {
+        code: 'P2002',
+        clientVersion: 'test',
+      }),
+    );
+    ctx.orders.findByIdempotencyKey
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(winner);
+
+    const result = await ctx.service.checkout(
+      USER,
+      { shippingAddress: 'Kyiv' },
+      'key-12345678',
+    );
+    expect(result.id).toBe('order-1');
+    expect(ctx.products.stock[P1].stock).toBe(5);
+  });
+
+  it('rejects the order and restores stock when prices changed since the cart was shown', async () => {
+    const ctx = setup([{ productId: P1, quantity: 2 }]);
+
+    await expect(
+      ctx.service.checkout(USER, {
+        shippingAddress: 'Kyiv',
+        expectedTotal: 20,
+      }),
+    ).rejects.toMatchObject({
+      response: {
+        details: {
+          reason: 'price_changed',
+          expectedTotal: 20,
+          actualTotal: 21,
+        },
+      },
+    });
+    expect(ctx.products.stock[P1].stock).toBe(5);
+    expect(ctx.orders.create).not.toHaveBeenCalled();
+  });
+
+  it('accepts the order when the expected total matches', async () => {
+    const ctx = setup([{ productId: P1, quantity: 2 }]);
+    await expect(
+      ctx.service.checkout(USER, {
+        shippingAddress: 'Kyiv',
+        expectedTotal: 21,
+      }),
+    ).resolves.toMatchObject({ totalAmount: 21 });
   });
 
   it('rejects an empty cart', async () => {
@@ -169,7 +246,7 @@ describe('CheckoutService', () => {
     expect(ctx.products.stock[P2].stock).toBe(1);
     expect(ctx.orders.create).not.toHaveBeenCalled();
     expect(ctx.cart.clear).not.toHaveBeenCalled();
-    expect(ctx.queue.enqueueProcessing).not.toHaveBeenCalled();
+    expect(ctx.outbox.add).not.toHaveBeenCalled();
   });
 
   it('reports unavailable (archived/deleted) products as unavailable', async () => {

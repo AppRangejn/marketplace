@@ -1,9 +1,10 @@
-import { Test } from '@nestjs/testing';
+import { Test, type TestingModule } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Redis } from 'ioredis';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module.js';
 import { configureApp } from '../../src/app.setup.js';
+import { WorkerModule } from '../../src/worker.module.js';
 import { REDIS_CLIENT } from '../../src/common/constants/index.js';
 import { Role } from '../../src/generated/prisma/client.js';
 import { PrismaService } from '../../src/infrastructure/prisma/prisma.service.js';
@@ -11,6 +12,8 @@ import bcrypt from 'bcryptjs';
 
 export interface TestContext {
   app: NestExpressApplication;
+  worker: TestingModule;
+  close: () => Promise<void>;
   prisma: PrismaService;
   redis: Redis;
   http: () => ReturnType<typeof request>;
@@ -26,8 +29,19 @@ export async function createTestApp(): Promise<TestContext> {
   configureApp(app);
   await app.init();
 
+  const worker = await Test.createTestingModule({
+    imports: [WorkerModule],
+  }).compile();
+  worker.useLogger(false);
+  await worker.init();
+
   return {
     app,
+    worker,
+    close: async () => {
+      await worker.close();
+      await app.close();
+    },
     prisma: app.get(PrismaService),
     redis: app.get<Redis>(REDIS_CLIENT),
     http: () => request(app.getHttpServer()),
@@ -40,7 +54,8 @@ export async function resetState({
 }: TestContext): Promise<void> {
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE order_status_history, payments, order_items, orders,
-                   cart_items, carts, products, categories, refresh_tokens, users
+                   cart_items, carts, products, categories, refresh_tokens,
+                   addresses, outbox_events, users
     RESTART IDENTITY CASCADE`);
   await redis.flushdb();
 }

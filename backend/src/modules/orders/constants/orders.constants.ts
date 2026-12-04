@@ -49,4 +49,12 @@ export const CHECKOUT_TRANSACTION_TIMEOUT_MS = 10_000;
 export const ORDER_PROCESSOR_CONCURRENCY = 5;
 export const STALE_NEW_ORDER_AGE_MS = 60_000;
 export const STALE_ORDERS_SWEEP_EVERY_MS = 60_000;
-export const STALE_ORDERS_SCHEDULER_ID = 'stale-orders-sweep';
+export const STALE_ORDERS_SCHEDULER_ID = 'pending-orders-sweep';
+export const PAYMENT_TIMEOUT_REASON =
+  'Час на оплату вичерпано, товар повернуто на склад';
+
+export const PAYMENT_IDEMPOTENCY_PREFIX = 'payment:charge:';
+export const PAYMENT_IDEMPOTENCY_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+export const IDEMPOTENCY_KEY_HEADER = 'idempotency-key';
+export const IDEMPOTENCY_KEY_PATTERN = /^[\w-]{8,64}$/;

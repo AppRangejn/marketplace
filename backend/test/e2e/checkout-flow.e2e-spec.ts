@@ -7,6 +7,7 @@ import {
   TestContext,
   waitFor,
 } from '../utils/test-app.js';
+import { RedisThrottlerStorage } from '../../src/infrastructure/redis/redis-throttler.storage.js';
 
 interface ProductBody {
   id: string;
@@ -31,7 +32,7 @@ describe('Checkout flow (e2e)', () => {
   });
 
   afterAll(async () => {
-    await ctx.app.close();
+    await ctx.close();
   });
 
   beforeEach(async () => {
@@ -295,5 +296,337 @@ describe('Checkout flow (e2e)', () => {
       meta: { total: 0 },
     });
     await ctx.http().get(`/api/products/${product.id}`).expect(404);
+  });
+
+  it('admin stock edit does not overwrite a purchase made while editing', async () => {
+    const product = await createProduct(10);
+    const customer = await registerCustomer(ctx);
+    await addToCart(customer, product.id, 3).expect(201);
+    await checkout(customer).expect(201);
+
+    const stale = await ctx
+      .http()
+      .patch(`/api/admin/products/${product.id}`)
+      .set(bearer(adminToken))
+      .send({ stock: 15, expectedStock: 10 })
+      .expect(409);
+    expect(stale.body).toMatchObject({
+      details: { field: 'stock', expectedStock: 10, currentStock: 7 },
+    });
+    expect(await getStock(product.id)).toBe(7);
+
+    await ctx
+      .http()
+      .patch(`/api/admin/products/${product.id}`)
+      .set(bearer(adminToken))
+      .send({ stock: 15, expectedStock: 7 })
+      .expect(200);
+    expect(await getStock(product.id)).toBe(15);
+  });
+
+  it('parallel add-to-cart requests cannot exceed the stock', async () => {
+    const product = await createProduct(3);
+    const customer = await registerCustomer(ctx);
+
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () => addToCart(customer, product.id, 1)),
+    );
+    const statuses = results.map((r) => r.status).sort();
+    expect(statuses.filter((s) => s === 201)).toHaveLength(3);
+    expect(statuses.filter((s) => s === 409)).toHaveLength(3);
+
+    const cart = await ctx
+      .http()
+      .get('/api/cart')
+      .set(bearer(customer))
+      .expect(200);
+    expect(cart.body).toMatchObject({ totalQuantity: 3 });
+  });
+
+  it('deletes a category with archived products unless they were ordered', async () => {
+    const unsold = await createProduct(5);
+    await ctx
+      .http()
+      .delete(`/api/admin/products/${unsold.id}`)
+      .set(bearer(adminToken))
+      .expect(204);
+    await ctx
+      .http()
+      .delete(`/api/admin/categories/${categoryId}`)
+      .set(bearer(adminToken))
+      .expect(204);
+
+    const category = await ctx
+      .http()
+      .post('/api/admin/categories')
+      .set(bearer(adminToken))
+      .send({ name: 'Cables' })
+      .expect(201);
+    categoryId = (category.body as { id: string }).id;
+    const sold = await createProduct(5);
+    const customer = await registerCustomer(ctx);
+    await addToCart(customer, sold.id, 1).expect(201);
+    await checkout(customer).expect(201);
+    await ctx
+      .http()
+      .delete(`/api/admin/products/${sold.id}`)
+      .set(bearer(adminToken))
+      .expect(204);
+
+    const res = await ctx
+      .http()
+      .delete(`/api/admin/categories/${categoryId}`)
+      .set(bearer(adminToken))
+      .expect(409);
+    expect(res.body).toMatchObject({ details: { archivedWithOrders: 1 } });
+  });
+
+  it('hides staff emails from customers but shows them to admins', async () => {
+    const product = await createProduct(5);
+    const customer = await registerCustomer(ctx);
+    await addToCart(customer, product.id, 1).expect(201);
+    const order = (await checkout(customer).expect(201)).body as OrderBody;
+    await ctx
+      .http()
+      .post(`/api/orders/${order.id}/cancel`)
+      .set(bearer(customer))
+      .send({})
+      .expect(200);
+
+    const mine = await ctx
+      .http()
+      .get(`/api/orders/${order.id}`)
+      .set(bearer(customer))
+      .expect(200);
+    const history = (mine.body as { statusHistory: { changedBy: unknown }[] })
+      .statusHistory;
+    expect(history.every((h) => h.changedBy === null)).toBe(true);
+
+    const admin = await ctx
+      .http()
+      .get(`/api/admin/orders/${order.id}`)
+      .set(bearer(adminToken))
+      .expect(200);
+    const adminHistory = (
+      admin.body as { statusHistory: { changedBy: { email: string } | null }[] }
+    ).statusHistory;
+    expect(adminHistory.some((h) => h.changedBy?.email)).toBe(true);
+  });
+
+  it('treats % and _ in search as plain characters', async () => {
+    await createProduct(1);
+    const res = await ctx.http().get('/api/products?search=%25').expect(200);
+    expect((res.body as { meta: { total: number } }).meta.total).toBe(0);
+  });
+
+  it('a retried checkout with the same Idempotency-Key creates one order', async () => {
+    const product = await createProduct(10);
+    const customer = await registerCustomer(ctx);
+    await addToCart(customer, product.id, 2).expect(201);
+
+    const send = () =>
+      ctx
+        .http()
+        .post('/api/orders')
+        .set(bearer(customer))
+        .set('Idempotency-Key', 'checkout-attempt-1')
+        .send({ shippingAddress: 'Kyiv, Test St. 1' });
+    const [a, b] = await Promise.all([send(), send()]);
+
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect((a.body as OrderBody).id).toBe((b.body as OrderBody).id);
+    expect(await getStock(product.id)).toBe(8);
+    const orders = await ctx
+      .http()
+      .get('/api/orders')
+      .set(bearer(customer))
+      .expect(200);
+    expect((orders.body as { meta: { total: number } }).meta.total).toBe(1);
+  });
+
+  it('rejects a malformed Idempotency-Key', async () => {
+    const customer = await registerCustomer(ctx);
+    await ctx
+      .http()
+      .post('/api/orders')
+      .set(bearer(customer))
+      .set('Idempotency-Key', 'bad key!')
+      .send({ shippingAddress: 'Kyiv, Test St. 1' })
+      .expect(400);
+  });
+
+  it('keeps rate limit counters in Redis and blocks after the limit', async () => {
+    const storage = new RedisThrottlerStorage(ctx.redis);
+    const hit = () => storage.increment('ip-1', 60_000, 2, 60_000, 'auth');
+    await hit();
+    const second = await hit();
+    const third = await hit();
+
+    expect(second.isBlocked).toBe(false);
+    expect(third).toMatchObject({ isBlocked: true, totalHits: 3 });
+    expect(third.timeToBlockExpire).toBeGreaterThan(0);
+    expect(await ctx.redis.exists('throttle:auth:ip-1:blocked')).toBe(1);
+  });
+
+  it('finds products by words in the description and by word prefixes', async () => {
+    await ctx
+      .http()
+      .post('/api/admin/products')
+      .set(bearer(adminToken))
+      .send({
+        name: 'Навушники Aura',
+        description: 'Бездротові навушники з активним шумозаглушенням',
+        price: 1999,
+        stock: 3,
+        categoryId,
+      })
+      .expect(201);
+    await createProduct(3);
+
+    const search = async (q: string) =>
+      (
+        (
+          await ctx
+            .http()
+            .get(`/api/products?search=${encodeURIComponent(q)}`)
+            .expect(200)
+        ).body as { meta: { total: number } }
+      ).meta.total;
+
+    expect(await search('шумозаглушенням')).toBe(1);
+    expect(await search('бездрот')).toBe(1);
+    expect(await search('aura')).toBe(1);
+    expect(await search('ura')).toBe(1);
+    expect(await search('телевізор')).toBe(0);
+  });
+
+  it('returns only requested products for the ids filter', async () => {
+    const a = await createProduct(1);
+    await createProduct(1);
+    const res = await ctx.http().get(`/api/products?ids=${a.id}`).expect(200);
+    expect(
+      (res.body as { items: { id: string }[] }).items.map((p) => p.id),
+    ).toEqual([a.id]);
+  });
+
+  it('merges a guest cart into the account cart within stock limits', async () => {
+    const plenty = await createProduct(10);
+    const scarce = await createProduct(2);
+    const archived = await createProduct(5);
+    await ctx
+      .http()
+      .delete(`/api/admin/products/${archived.id}`)
+      .set(bearer(adminToken))
+      .expect((r) => expect([200, 204]).toContain(r.status));
+    const token = await registerCustomer(ctx);
+    await addToCart(token, plenty.id, 4).expect(201);
+
+    const res = await ctx
+      .http()
+      .post('/api/cart/merge')
+      .set(bearer(token))
+      .send({
+        items: [
+          { productId: plenty.id, quantity: 3 },
+          { productId: scarce.id, quantity: 5 },
+          { productId: archived.id, quantity: 1 },
+        ],
+      })
+      .expect(200);
+    const body = res.body as {
+      cart: { items: { productId: string; quantity: number }[] };
+      adjustments: { productId: string; reason: string; quantity: number }[];
+    };
+    const qty = Object.fromEntries(
+      body.cart.items.map((i) => [i.productId, i.quantity]),
+    );
+    expect(qty).toEqual({ [plenty.id]: 4, [scarce.id]: 2 });
+    expect(body.adjustments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          productId: scarce.id,
+          reason: 'limited',
+          quantity: 2,
+        }),
+        expect.objectContaining({
+          productId: archived.id,
+          reason: 'unavailable',
+        }),
+      ]),
+    );
+  });
+
+  it('manages saved addresses with a single default per account', async () => {
+    const token = await registerCustomer(ctx);
+    const other = await registerCustomer(ctx);
+    const create = (t: string, body: Record<string, unknown>) =>
+      ctx
+        .http()
+        .post('/api/users/me/addresses')
+        .set(bearer(t))
+        .send({
+          recipientName: 'Іван Петренко',
+          phone: '+380 67 123 45 67',
+          city: 'Київ',
+          addressLine: 'вул. Хрещатик, 1',
+          ...body,
+        });
+
+    const first = (await create(token, {}).expect(201)).body as {
+      id: string;
+      isDefault: boolean;
+    };
+    expect(first.isDefault).toBe(true);
+    const second = (await create(token, { isDefault: true }).expect(201))
+      .body as { id: string };
+    await create(token, { phone: 'abc' }).expect(400);
+
+    const list = async (t: string) =>
+      (
+        await ctx
+          .http()
+          .get('/api/users/me/addresses')
+          .set(bearer(t))
+          .expect(200)
+      ).body as { id: string; isDefault: boolean }[];
+    expect(
+      (await list(token)).filter((a) => a.isDefault).map((a) => a.id),
+    ).toEqual([second.id]);
+
+    await ctx
+      .http()
+      .patch(`/api/users/me/addresses/${first.id}`)
+      .set(bearer(other))
+      .send({ city: 'Львів' })
+      .expect(404);
+    await ctx
+      .http()
+      .delete(`/api/users/me/addresses/${second.id}`)
+      .set(bearer(token))
+      .expect(204);
+    expect(await list(token)).toEqual([
+      expect.objectContaining({ id: first.id, isDefault: true }),
+    ]);
+    expect(await list(other)).toEqual([]);
+  });
+
+  it('uploads a product image and serves it with safe headers', async () => {
+    const product = await createProduct(1);
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const res = await ctx
+      .http()
+      .post(`/api/admin/products/${product.id}/image`)
+      .set(bearer(adminToken))
+      .attach('image', png, { filename: 'a.png', contentType: 'image/png' })
+      .expect(201);
+    const url = (res.body as { imageUrl: string }).imageUrl;
+    expect(url).toMatch(/^\/uploads\/[\w-]+\.png$/);
+
+    const file = await ctx.http().get(url).expect(200);
+    expect(file.headers['content-type']).toBe('image/png');
+    expect(file.headers['cache-control']).toContain('immutable');
+    expect(file.headers['content-security-policy']).toContain('sandbox');
+    await ctx.http().get('/uploads/missing.png').expect(404);
+    await ctx.http().get('/uploads/..%2Fpackage.json').expect(404);
   });
 });

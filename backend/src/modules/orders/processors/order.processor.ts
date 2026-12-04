@@ -24,8 +24,8 @@ export class OrderProcessor extends WorkerHost {
     switch (job.name) {
       case OrderJob.PROCESS:
         return this.processing.process(job.data.orderId);
-      case OrderJob.REQUEUE_STALE:
-        return this.queue.requeueStale();
+      case OrderJob.SWEEP_PENDING:
+        return this.queue.sweepPendingOrders();
       default:
         this.logger.warn(`Unknown job "${job.name}" in ${ORDERS_QUEUE} queue`);
         return undefined;

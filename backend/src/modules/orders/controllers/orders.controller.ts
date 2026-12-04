@@ -1,6 +1,8 @@
 import {
+  BadRequestException,
   Body,
   Controller,
+  Headers,
   Get,
   HttpCode,
   HttpStatus,
@@ -9,7 +11,16 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiConflictResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiHeader,
+  ApiTags,
+} from '@nestjs/swagger';
+import {
+  IDEMPOTENCY_KEY_HEADER,
+  IDEMPOTENCY_KEY_PATTERN,
+} from '../constants/orders.constants.js';
 import { Role } from '../../../generated/prisma/client.js';
 import { CurrentUser, Roles } from '../../../common/decorators/index.js';
 import { ErrorResponseDto } from '../../../common/dto/error-response.dto.js';
@@ -35,6 +46,12 @@ export class OrdersController {
   ) {}
 
   @Post()
+  @ApiHeader({
+    name: IDEMPOTENCY_KEY_HEADER,
+    required: false,
+    description:
+      'Unique key per checkout attempt (8-64 chars: letters, digits, "-", "_"). A retry with the same key returns the already created order instead of creating a second one.',
+  })
   @ApiConflictResponse({
     type: ErrorResponseDto,
     description: 'Not enough stock for some items',
@@ -42,8 +59,17 @@ export class OrdersController {
   checkout(
     @CurrentUser() user: AuthUser,
     @Body() dto: CheckoutDto,
+    @Headers(IDEMPOTENCY_KEY_HEADER) idempotencyKey?: string,
   ): Promise<OrderResponseDto> {
-    return this.checkoutService.checkout(user.id, dto);
+    if (
+      idempotencyKey !== undefined &&
+      !IDEMPOTENCY_KEY_PATTERN.test(idempotencyKey)
+    ) {
+      throw new BadRequestException(
+        `${IDEMPOTENCY_KEY_HEADER} must be 8-64 characters: letters, digits, "-" or "_"`,
+      );
+    }
+    return this.checkoutService.checkout(user.id, dto, idempotencyKey);
   }
 
   @Get()

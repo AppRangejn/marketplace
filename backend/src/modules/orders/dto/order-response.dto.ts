@@ -36,6 +36,8 @@ export class OrderCustomerDto {
   name: string | null;
 }
 
+export type OrderView = 'customer' | 'admin';
+
 export class OrderResponseDto {
   id: string;
   status: OrderStatus;
@@ -49,7 +51,10 @@ export class OrderResponseDto {
   createdAt: Date;
   updatedAt: Date;
 
-  static from(order: OrderWithDetails): OrderResponseDto {
+  static from(
+    order: OrderWithDetails,
+    view: OrderView = 'customer',
+  ): OrderResponseDto {
     return {
       id: order.id,
       status: order.status,
@@ -75,7 +80,7 @@ export class OrderResponseDto {
         fromStatus: h.fromStatus,
         toStatus: h.toStatus,
         reason: h.reason,
-        changedBy: h.changedBy,
+        changedBy: view === 'admin' ? h.changedBy : null,
         createdAt: h.createdAt,
       })),
       customer: order.user,

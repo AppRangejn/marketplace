@@ -26,6 +26,7 @@ export interface NewOrderData {
   totalAmount: Prisma.Decimal;
   shippingAddress: string;
   comment?: string;
+  idempotencyKey?: string;
   items: Array<{
     productId: string;
     productName: string;
@@ -45,6 +46,7 @@ export class OrdersRepository {
         totalAmount: data.totalAmount,
         shippingAddress: data.shippingAddress,
         comment: data.comment,
+        idempotencyKey: data.idempotencyKey,
         status: OrderStatus.NEW,
         items: { create: data.items },
         payment: {
@@ -67,6 +69,16 @@ export class OrdersRepository {
     db: DbClient = this.prisma,
   ): Promise<OrderWithDetails | null> {
     return db.order.findUnique({ where: { id }, include: ORDER_DETAILS });
+  }
+
+  findByIdempotencyKey(
+    userId: string,
+    idempotencyKey: string,
+  ): Promise<OrderWithDetails | null> {
+    return this.prisma.order.findUnique({
+      where: { userId_idempotencyKey: { userId, idempotencyKey } },
+      include: ORDER_DETAILS,
+    });
   }
 
   findStatus(id: string, db: DbClient = this.prisma) {
@@ -124,6 +136,17 @@ export class OrdersRepository {
     data: Prisma.PaymentUpdateInput,
   ) {
     return db.payment.update({ where: { orderId }, data });
+  }
+
+  async markChargeRefunded(orderId: string, providerRef: string) {
+    await this.prisma.payment.update({
+      where: { orderId },
+      data: {
+        status: PaymentStatus.REFUNDED,
+        providerRef,
+        failureReason: null,
+      },
+    });
   }
 
   findStaleNewOrderIds(olderThan: Date) {

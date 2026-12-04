@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { CatalogCacheService } from '../../../infrastructure/cache/catalog-cache.service.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
@@ -11,8 +16,9 @@ import { CHECKOUT_TRANSACTION_TIMEOUT_MS } from '../constants/orders.constants.j
 import { CheckoutDto } from '../dto/checkout.dto.js';
 import { OrderResponseDto } from '../dto/order-response.dto.js';
 import { InsufficientStockException } from '../exceptions/insufficient-stock.exception.js';
-import { OrdersRepository } from '../orders.repository.js';
-import { OrderQueueService } from './order-queue.service.js';
+import { OutboxEventType } from '../../../common/constants/index.js';
+import { OutboxRepository } from '../../../infrastructure/outbox/outbox.repository.js';
+import { OrdersRepository, OrderWithDetails } from '../orders.repository.js';
 
 interface CartLine {
   productId: string;
@@ -28,12 +34,59 @@ export class CheckoutService {
     private readonly cart: CartRepository,
     private readonly products: ProductsRepository,
     private readonly orders: OrdersRepository,
-    private readonly queue: OrderQueueService,
+    private readonly outbox: OutboxRepository,
     private readonly cache: CatalogCacheService,
   ) {}
 
-  async checkout(userId: string, dto: CheckoutDto): Promise<OrderResponseDto> {
-    const order = await this.prisma.$transaction(
+  async checkout(
+    userId: string,
+    dto: CheckoutDto,
+    idempotencyKey?: string,
+  ): Promise<OrderResponseDto> {
+    if (idempotencyKey) {
+      const existing = await this.orders.findByIdempotencyKey(
+        userId,
+        idempotencyKey,
+      );
+      if (existing) return OrderResponseDto.from(existing);
+    }
+
+    let order: OrderWithDetails;
+    try {
+      order = await this.createOrder(userId, dto, idempotencyKey);
+    } catch (err) {
+      const replay =
+        idempotencyKey && isUniqueViolation(err)
+          ? await this.orders.findByIdempotencyKey(userId, idempotencyKey)
+          : null;
+      if (replay) return OrderResponseDto.from(replay);
+      throw err;
+    }
+
+    this.logger.log(
+      {
+        event: 'order.created',
+        orderId: order.id,
+        userId,
+        totalAmount: order.totalAmount.toString(),
+        items: order.items.map((i) => ({
+          productId: i.productId,
+          quantity: i.quantity,
+        })),
+      },
+      'Order created',
+    );
+
+    await this.cache.invalidate();
+    return OrderResponseDto.from(order);
+  }
+
+  private createOrder(
+    userId: string,
+    dto: CheckoutDto,
+    idempotencyKey: string | undefined,
+  ): Promise<OrderWithDetails> {
+    return this.prisma.$transaction(
       async (tx) => {
         const lines = await this.cart.findItemsForCheckout(userId, tx);
         if (!lines.length) throw new BadRequestException('Cart is empty');
@@ -53,36 +106,36 @@ export class CheckoutService {
           new Prisma.Decimal(0),
         );
 
+        if (
+          dto.expectedTotal !== undefined &&
+          !totalAmount.equals(new Prisma.Decimal(dto.expectedTotal))
+        ) {
+          throw new ConflictException({
+            message: 'Prices changed since the cart was loaded',
+            details: {
+              reason: 'price_changed',
+              expectedTotal: dto.expectedTotal,
+              actualTotal: totalAmount.toNumber(),
+            },
+          });
+        }
+
         const created = await this.orders.create(tx, {
           userId,
           totalAmount,
           shippingAddress: dto.shippingAddress,
           comment: dto.comment,
+          idempotencyKey,
           items,
+        });
+        await this.outbox.add(tx, OutboxEventType.ORDER_CREATED, {
+          orderId: created.id,
         });
         await this.cart.clear(userId, tx);
         return created;
       },
       { timeout: CHECKOUT_TRANSACTION_TIMEOUT_MS },
     );
-
-    this.logger.log(
-      {
-        event: 'order.created',
-        orderId: order.id,
-        userId,
-        totalAmount: order.totalAmount.toString(),
-        items: order.items.map((i) => ({
-          productId: i.productId,
-          quantity: i.quantity,
-        })),
-      },
-      'Order created',
-    );
-
-    await this.cache.invalidate();
-    await this.queue.enqueueProcessing(order.id);
-    return OrderResponseDto.from(order);
   }
 
   private async reserveStock(
@@ -126,4 +179,10 @@ export class CheckoutService {
     }
     return reserved;
   }
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return (
+    err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002'
+  );
 }

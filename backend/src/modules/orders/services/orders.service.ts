@@ -4,7 +4,12 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { OrderStatus, Prisma } from '../../../generated/prisma/client.js';
-import { endOfUtcDay } from '../../../common/utils/date-range.util.js';
+import {
+  endOfDayInZone,
+  startOfDayInZone,
+} from '../../../common/utils/date-range.util.js';
+import { escapeLike } from '../../../common/utils/like.util.js';
+import { AppConfigService } from '../../../config/app-config.service.js';
 import {
   buildPaginationMeta,
   toSkipTake,
@@ -13,6 +18,7 @@ import { AdminOrderQueryDto, OrderQueryDto } from '../dto/order-query.dto.js';
 import {
   OrderListResponseDto,
   OrderResponseDto,
+  type OrderView,
 } from '../dto/order-response.dto.js';
 import { UpdateOrderStatusDto } from '../dto/update-order-status.dto.js';
 import { OrdersRepository, OrderWithDetails } from '../orders.repository.js';
@@ -20,10 +26,15 @@ import { OrderStatusService } from './order-status.service.js';
 
 @Injectable()
 export class OrdersService {
+  private readonly timeZone: string;
+
   constructor(
     private readonly orders: OrdersRepository,
     private readonly status: OrderStatusService,
-  ) {}
+    config: AppConfigService,
+  ) {
+    this.timeZone = config.get('timeZone');
+  }
 
   findMine(
     userId: string,
@@ -32,6 +43,7 @@ export class OrdersService {
     return this.findPage(
       { userId, ...(query.status && { status: query.status }) },
       query,
+      'customer',
     );
   }
 
@@ -60,22 +72,35 @@ export class OrdersService {
       ...(query.status && { status: query.status }),
       ...(query.userId && { userId: query.userId }),
       ...(query.customerEmail && {
-        user: { email: { contains: query.customerEmail, mode: 'insensitive' } },
+        user: {
+          email: {
+            contains: escapeLike(query.customerEmail),
+            mode: 'insensitive',
+          },
+        },
       }),
       ...((query.from || query.to) && {
         createdAt: {
-          ...(query.from && { gte: new Date(query.from) }),
-          ...(query.to && { lte: endOfRange(query.to) }),
+          ...(query.from && {
+            gte: DATE_ONLY.test(query.from)
+              ? startOfDayInZone(query.from, this.timeZone)
+              : new Date(query.from),
+          }),
+          ...(query.to && {
+            lte: DATE_ONLY.test(query.to)
+              ? endOfDayInZone(query.to, this.timeZone)
+              : new Date(query.to),
+          }),
         },
       }),
     };
-    return this.findPage(where, query);
+    return this.findPage(where, query, 'admin');
   }
 
   async getById(orderId: string): Promise<OrderResponseDto> {
     const order = await this.orders.findById(orderId);
     if (!order) throw new NotFoundException('Order not found');
-    return OrderResponseDto.from(order);
+    return OrderResponseDto.from(order, 'admin');
   }
 
   async updateStatus(
@@ -90,7 +115,7 @@ export class OrdersService {
       changedById: adminId,
       reason: dto.reason,
     });
-    return OrderResponseDto.from(order);
+    return OrderResponseDto.from(order, 'admin');
   }
 
   private async getOwned(
@@ -107,18 +132,15 @@ export class OrdersService {
   private async findPage(
     where: Prisma.OrderWhereInput,
     { page, limit }: { page: number; limit: number },
+    view: OrderView,
   ): Promise<OrderListResponseDto> {
     const { skip, take } = toSkipTake(page, limit);
     const { items, total } = await this.orders.findPage(where, skip, take);
     return {
-      items: items.map((o) => OrderResponseDto.from(o)),
+      items: items.map((o) => OrderResponseDto.from(o, view)),
       meta: buildPaginationMeta(page, limit, total),
     };
   }
 }
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
-
-function endOfRange(to: string): Date {
-  return DATE_ONLY.test(to) ? endOfUtcDay(new Date(to)) : new Date(to);
-}

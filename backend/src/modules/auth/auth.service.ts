@@ -17,6 +17,8 @@ import { UserResponseDto } from '../users/dto/user-response.dto.js';
 import { UsersService } from '../users/users.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { REFRESH_REUSE_GRACE_MS } from './constants/auth.constants.js';
+import { RefreshRaceException } from './exceptions/refresh-race.exception.js';
 import { RefreshTokensRepository } from './refresh-tokens.repository.js';
 
 export interface IssuedTokens {
@@ -77,7 +79,7 @@ export class AuthService {
     );
     if (!user || !valid) {
       this.logger.warn(
-        { event: 'auth.login_failed', email: dto.email },
+        { event: 'auth.login_failed', email: maskEmail(dto.email) },
         'Failed login attempt',
       );
       throw new UnauthorizedException(INVALID_CREDENTIALS);
@@ -98,6 +100,9 @@ export class AuthService {
       throw new UnauthorizedException(INVALID_REFRESH);
     }
     if (record.revokedAt) {
+      if (Date.now() - record.revokedAt.getTime() < REFRESH_REUSE_GRACE_MS) {
+        throw new RefreshRaceException();
+      }
       await this.refreshTokens.revokeAllForUser(record.userId);
       this.logger.warn(
         { event: 'auth.refresh_reuse', userId: record.userId },
@@ -172,6 +177,11 @@ export class AuthService {
       throw new UnauthorizedException(INVALID_REFRESH);
     }
   }
+}
+
+function maskEmail(email: string): string {
+  const [local = '', domain = ''] = email.split('@');
+  return `${local.slice(0, 2)}***@${domain}`;
 }
 
 function sha256(value: string): string {

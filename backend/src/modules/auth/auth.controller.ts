@@ -13,7 +13,11 @@ import {
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import type { CookieOptions, Request, Response } from 'express';
-import { AuthThrottle, Public } from '../../common/decorators/index.js';
+import {
+  AccountThrottle,
+  AuthThrottle,
+  Public,
+} from '../../common/decorators/index.js';
 import {
   REFRESH_COOKIE_NAME,
   REFRESH_COOKIE_PATH,
@@ -23,6 +27,7 @@ import { AuthService, IssuedTokens } from './auth.service.js';
 import { AuthResponseDto } from './dto/auth-response.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { RefreshRaceException } from './exceptions/refresh-race.exception.js';
 
 @ApiTags('Auth')
 @Public()
@@ -46,6 +51,7 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @AuthThrottle()
+  @AccountThrottle()
   @ApiTooManyRequestsResponse({ description: 'Too many login attempts' })
   async login(
     @Body() dto: LoginDto,
@@ -67,7 +73,9 @@ export class AuthController {
         await this.authService.refresh(readRefreshCookie(req)),
       );
     } catch (err) {
-      res.clearCookie(REFRESH_COOKIE_NAME, this.cookieOptions());
+      if (!(err instanceof RefreshRaceException)) {
+        res.clearCookie(REFRESH_COOKIE_NAME, this.cookieOptions());
+      }
       throw err;
     }
   }

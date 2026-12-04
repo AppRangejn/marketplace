@@ -3,6 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
 import { Role } from '../../generated/prisma/client.js';
 import { AuthService } from './auth.service.js';
+import { RefreshRaceException } from './exceptions/refresh-race.exception.js';
 
 const config = {
   get: (key: string) =>
@@ -121,6 +122,22 @@ describe('AuthService', () => {
   });
 
   it('revokes all sessions when a used refresh token is replayed', async () => {
+    const { service, refreshTokens, tokens } = await setup();
+    const first = await service.login({
+      email: 'john@example.com',
+      password: 'Secret123',
+    });
+    const second = await service.refresh(first.refreshToken);
+    tokens.forEach((t) => {
+      if (t.revokedAt) t.revokedAt = new Date(Date.now() - 60_000);
+    });
+
+    await expect(service.refresh(first.refreshToken)).rejects.toThrow();
+    expect(refreshTokens.revokeAllForUser).toHaveBeenCalledWith('u1');
+    await expect(service.refresh(second.refreshToken)).rejects.toThrow();
+  });
+
+  it('does not revoke sessions when a parallel tab replays a just-rotated token', async () => {
     const { service, refreshTokens } = await setup();
     const first = await service.login({
       email: 'john@example.com',
@@ -128,9 +145,11 @@ describe('AuthService', () => {
     });
     const second = await service.refresh(first.refreshToken);
 
-    await expect(service.refresh(first.refreshToken)).rejects.toThrow();
-    expect(refreshTokens.revokeAllForUser).toHaveBeenCalledWith('u1');
-    await expect(service.refresh(second.refreshToken)).rejects.toThrow();
+    await expect(service.refresh(first.refreshToken)).rejects.toBeInstanceOf(
+      RefreshRaceException,
+    );
+    expect(refreshTokens.revokeAllForUser).not.toHaveBeenCalled();
+    await expect(service.refresh(second.refreshToken)).resolves.toBeTruthy();
   });
 
   it('rejects a tampered refresh token', async () => {

@@ -11,10 +11,16 @@ import {
   Max,
   Min,
   MinLength,
+  Validate,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
   validateSync,
 } from 'class-validator';
+import { ACCOUNT_THROTTLE_LIMIT } from '../common/constants/index.js';
+import { isValidTimeZone } from '../common/utils/date-range.util.js';
 
 const NODE_ENVS = ['development', 'production', 'test'] as const;
+const STORAGE_DRIVERS = ['local', 's3'] as const;
 const LOG_LEVELS = [
   'fatal',
   'error',
@@ -24,6 +30,17 @@ const LOG_LEVELS = [
   'trace',
   'silent',
 ] as const;
+
+@ValidatorConstraint({ name: 'timeZone' })
+class TimeZoneConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return typeof value === 'string' && isValidTimeZone(value);
+  }
+
+  defaultMessage(): string {
+    return 'must be an IANA time zone, e.g. Europe/Kyiv';
+  }
+}
 
 export class EnvironmentVariables {
   @IsIn(NODE_ENVS)
@@ -82,6 +99,14 @@ export class EnvironmentVariables {
   @IsBoolean()
   COOKIE_SECURE = false;
 
+  @Type(() => Boolean)
+  @IsBoolean()
+  SWAGGER_ENABLED = true;
+
+  @IsString()
+  @Validate(TimeZoneConstraint)
+  APP_TIMEZONE = 'Europe/Kyiv';
+
   @Type(() => Number)
   @IsInt()
   @Min(4)
@@ -98,6 +123,11 @@ export class EnvironmentVariables {
   @Min(1)
   THROTTLE_AUTH_LIMIT = 5;
 
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  THROTTLE_ACCOUNT_LIMIT = ACCOUNT_THROTTLE_LIMIT;
+
   @IsString()
   UPLOAD_DIR = 'uploads';
 
@@ -105,6 +135,35 @@ export class EnvironmentVariables {
   @IsNumber()
   @Min(1)
   UPLOAD_MAX_SIZE_MB = 5;
+
+  @IsIn(STORAGE_DRIVERS)
+  STORAGE_DRIVER: (typeof STORAGE_DRIVERS)[number] = 'local';
+
+  @IsOptional()
+  @IsString()
+  S3_BUCKET?: string;
+
+  @IsString()
+  S3_REGION = 'us-east-1';
+
+  @IsOptional()
+  @IsString()
+  S3_ENDPOINT?: string;
+
+  @IsOptional()
+  @IsString()
+  S3_ACCESS_KEY_ID?: string;
+
+  @IsOptional()
+  @IsString()
+  S3_SECRET_ACCESS_KEY?: string;
+
+  @IsBoolean()
+  S3_FORCE_PATH_STYLE = false;
+
+  @IsOptional()
+  @IsString()
+  S3_PUBLIC_URL?: string;
 
   @Type(() => Number)
   @IsNumber()
@@ -116,6 +175,11 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(0)
   MOCK_PAYMENT_DELAY_MS = 1000;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  PAYMENT_TIMEOUT_MINUTES = 30;
 
   @IsOptional()
   @IsString()
@@ -130,10 +194,15 @@ export function validateEnv(
   config: Record<string, unknown>,
 ): EnvironmentVariables {
   const normalized = { ...config };
-  if (typeof normalized.COOKIE_SECURE === 'string') {
-    normalized.COOKIE_SECURE = ['true', '1'].includes(
-      normalized.COOKIE_SECURE.toLowerCase(),
-    );
+  for (const key of [
+    'COOKIE_SECURE',
+    'SWAGGER_ENABLED',
+    'S3_FORCE_PATH_STYLE',
+  ]) {
+    const value = normalized[key];
+    if (typeof value === 'string') {
+      normalized[key] = ['true', '1'].includes(value.toLowerCase());
+    }
   }
 
   const env = plainToInstance(EnvironmentVariables, normalized, {
@@ -142,6 +211,14 @@ export function validateEnv(
   const errors = validateSync(env, { skipMissingProperties: false }).map(
     (e) => `${e.property}: ${Object.values(e.constraints ?? {}).join(', ')}`,
   );
+  if (env.STORAGE_DRIVER === 's3' && !env.S3_BUCKET) {
+    errors.push('S3_BUCKET: required when STORAGE_DRIVER=s3');
+  }
+  if (Boolean(env.S3_ACCESS_KEY_ID) !== Boolean(env.S3_SECRET_ACCESS_KEY)) {
+    errors.push(
+      'S3_SECRET_ACCESS_KEY: set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither to use the default AWS credential chain',
+    );
+  }
   if (!errors.length && env.NODE_ENV === 'production') {
     errors.push(...productionErrors(env));
     if (!env.COOKIE_SECURE) {
@@ -166,6 +243,14 @@ function productionErrors(env: EnvironmentVariables): string[] {
         `${key}: placeholder value is not allowed in production, generate one with "openssl rand -hex 32"`,
       );
     }
+  }
+  if (
+    env.STORAGE_DRIVER === 's3' &&
+    PLACEHOLDER_SECRET.test(env.S3_SECRET_ACCESS_KEY ?? '')
+  ) {
+    errors.push(
+      'S3_SECRET_ACCESS_KEY: placeholder value is not allowed in production',
+    );
   }
   if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
     errors.push('JWT_REFRESH_SECRET: must differ from JWT_ACCESS_SECRET');

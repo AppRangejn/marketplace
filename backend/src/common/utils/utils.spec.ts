@@ -1,6 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { sanitizeCsvCell, toCsv } from './csv.util.js';
 import { resolveDateRange } from './date-range.util.js';
+import { escapeLike } from './like.util.js';
+import { toPrefixTsQuery } from '../../modules/products/products.service.js';
 import { parseDurationToMs } from './duration.util.js';
 import { slugify } from './slug.util.js';
 
@@ -29,14 +31,57 @@ describe('utils', () => {
   });
 
   it('resolves a default date range and validates bounds', () => {
-    const range = resolveDateRange(undefined, '2026-12-03', 30, 366);
+    const range = resolveDateRange(undefined, '2026-12-03', 30, 366, 'UTC');
     expect(range.from.toISOString()).toBe('2026-11-04T00:00:00.000Z');
     expect(range.to.toISOString()).toBe('2026-12-03T23:59:59.999Z');
-    expect(() => resolveDateRange('2026-12-05', '2026-12-01', 30, 366)).toThrow(
-      BadRequestException,
+    expect(range).toMatchObject({ fromDay: '2026-11-04', toDay: '2026-12-03' });
+    expect(() =>
+      resolveDateRange('2026-12-05', '2026-12-01', 30, 366, 'UTC'),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      resolveDateRange('2020-01-01', '2026-12-01', 30, 366, 'UTC'),
+    ).toThrow(BadRequestException);
+  });
+
+  it('uses the shop time zone for day boundaries, including DST changes', () => {
+    const winter = resolveDateRange(
+      '2026-12-03',
+      '2026-12-03',
+      30,
+      366,
+      'Europe/Kyiv',
     );
-    expect(() => resolveDateRange('2020-01-01', '2026-12-01', 30, 366)).toThrow(
-      BadRequestException,
+    expect(winter.from.toISOString()).toBe('2026-12-02T22:00:00.000Z');
+    expect(winter.to.toISOString()).toBe('2026-12-03T21:59:59.999Z');
+
+    const summer = resolveDateRange(
+      '2026-07-01',
+      '2026-07-01',
+      30,
+      366,
+      'Europe/Kyiv',
     );
+    expect(summer.from.toISOString()).toBe('2026-06-30T21:00:00.000Z');
+
+    const dstSwitch = resolveDateRange(
+      '2026-03-29',
+      '2026-03-29',
+      30,
+      366,
+      'Europe/Kyiv',
+    );
+    expect(dstSwitch.from.toISOString()).toBe('2026-03-28T22:00:00.000Z');
+    expect(dstSwitch.to.toISOString()).toBe('2026-03-29T20:59:59.999Z');
+  });
+
+  it('escapes LIKE wildcards so search matches them literally', () => {
+    expect(escapeLike('50%_off\\')).toBe('50\\%\\_off\\\\');
+    expect(escapeLike('phone')).toBe('phone');
+  });
+
+  it('builds a safe prefix tsquery from user input', () => {
+    expect(toPrefixTsQuery('Бездрот навушн')).toBe('бездрот:* & навушн:*');
+    expect(toPrefixTsQuery("a' | b & !c")).toBe('a:* & b:* & c:*');
+    expect(toPrefixTsQuery('%%%')).toBeNull();
   });
 });

@@ -3,6 +3,8 @@ import { Module } from '@nestjs/common';
 import { LoggerModule as PinoLoggerModule } from 'nestjs-pino';
 import { AppConfigService } from '../../config/app-config.service.js';
 
+const REQUEST_ID_PATTERN = /^[\w-]{1,64}$/;
+
 @Module({
   imports: [
     PinoLoggerModule.forRootAsync({
@@ -12,9 +14,11 @@ import { AppConfigService } from '../../config/app-config.service.js';
           level: config.get('logLevel'),
           quietReqLogger: true,
           genReqId: (req, res) => {
+            const header = req.headers['x-request-id'];
             const id =
-              (req.headers['x-request-id'] as string | undefined) ??
-              randomUUID();
+              typeof header === 'string' && REQUEST_ID_PATTERN.test(header)
+                ? header
+                : randomUUID();
             res.setHeader('x-request-id', id);
             return id;
           },

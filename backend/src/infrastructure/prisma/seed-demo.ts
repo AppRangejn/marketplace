@@ -1,6 +1,4 @@
 import 'dotenv/config';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import bcrypt from 'bcryptjs';
 import { Redis } from 'ioredis';
@@ -12,6 +10,10 @@ import {
   Role,
 } from '../../generated/prisma/client.js';
 import { CATALOG_CACHE_VERSION_KEY } from '../../common/constants/index.js';
+import { buildConfig } from '../../config/configuration.js';
+import { validateEnv } from '../../config/env.validation.js';
+import { UPLOADS_URL_PREFIX } from '../storage/file-storage.service.js';
+import { createStorageDriver } from '../storage/storage-driver.js';
 
 const DEMO_PASSWORD = 'Demo12345';
 const HISTORY_DAYS = 60;
@@ -369,8 +371,12 @@ async function main() {
     const saltRounds = Number(process.env.BCRYPT_SALT_ROUNDS) || 12;
     const passwordHash = await bcrypt.hash(DEMO_PASSWORD, saltRounds);
 
-    const uploadsDir = resolve(process.env.UPLOAD_DIR ?? 'uploads');
-    await mkdir(uploadsDir, { recursive: true });
+    const { storage } = buildConfig(validateEnv(process.env));
+    const images = createStorageDriver(storage);
+    await images.init();
+    const imagePrefix = storage.publicUrl
+      ? `${storage.publicUrl}/`
+      : UPLOADS_URL_PREFIX;
 
     const products: Array<{
       id: string;
@@ -389,7 +395,11 @@ async function main() {
       });
       for (const [name, price, stock, description] of category.products) {
         const file = `demo-${category.slug}-${++index}.svg`;
-        await writeFile(join(uploadsDir, file), productSvg(name, category.hue));
+        await images.put(
+          file,
+          Buffer.from(productSvg(name, category.hue)),
+          'image/svg+xml',
+        );
         products.push(
           await prisma.product.create({
             data: {
@@ -398,7 +408,7 @@ async function main() {
               price,
               stock,
               categoryId: created.id,
-              imageUrl: `/uploads/${file}`,
+              imageUrl: `${imagePrefix}${file}`,
               createdAt: new Date(
                 Date.now() - Math.floor(index * 1.7 * DAY_MS),
               ),

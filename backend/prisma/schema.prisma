@@ -1,7 +1,6 @@
 generator client {
   provider            = "prisma-client"
   output              = "../src/generated/prisma"
-  // explicit, so generation does not depend on tsconfig detection (e.g. in Docker before it is copied)
   runtime             = "nodejs"
   moduleFormat        = "esm"
   importFileExtension = "js"
@@ -44,6 +43,7 @@ model User {
   cart          Cart?
   orders        Order[]
   statusChanges OrderStatusHistory[]
+  addresses     Address[]
 
   @@map("users")
 }
@@ -80,7 +80,6 @@ model Product {
   name        String
   description String
   price       Decimal  @db.Decimal(10, 2)
-  /// Guarded by a CHECK (stock >= 0) constraint in the migration
   stock       Int      @default(0)
   imageUrl    String?  @map("image_url")
   isActive    Boolean  @default(true) @map("is_active")
@@ -88,16 +87,17 @@ model Product {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
+  searchVector Unsupported("tsvector")? @map("search_vector")
+
   category   Category    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   cartItems  CartItem[]
   orderItems OrderItem[]
 
-  // Catalog filters: category + price range, sort by price / newest
   @@index([categoryId, price])
   @@index([price])
   @@index([createdAt])
-  // Substring search (ILIKE '%q%') on name — trigram GIN index, needs pg_trgm
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "products_name_trgm_idx")
+  @@index([searchVector], type: Gin, map: "products_search_vector_idx")
   @@map("products")
 }
 
@@ -136,6 +136,7 @@ model Order {
   totalAmount     Decimal     @map("total_amount") @db.Decimal(12, 2)
   shippingAddress String      @map("shipping_address")
   comment         String?
+  idempotencyKey  String?     @map("idempotency_key")
   createdAt       DateTime    @default(now()) @map("created_at")
   updatedAt       DateTime    @updatedAt @map("updated_at")
 
@@ -144,6 +145,7 @@ model Order {
   payment       Payment?
   statusHistory OrderStatusHistory[]
 
+  @@unique([userId, idempotencyKey])
   @@index([userId, createdAt])
   @@index([status, createdAt])
   @@index([createdAt])
@@ -154,7 +156,6 @@ model OrderItem {
   id          String  @id @default(uuid()) @db.Uuid
   orderId     String  @map("order_id") @db.Uuid
   productId   String  @map("product_id") @db.Uuid
-  /// Snapshot of the product at checkout time
   productName String  @map("product_name")
   unitPrice   Decimal @map("unit_price") @db.Decimal(10, 2)
   quantity    Int
@@ -172,7 +173,6 @@ model OrderStatusHistory {
   orderId     String       @map("order_id") @db.Uuid
   fromStatus  OrderStatus? @map("from_status")
   toStatus    OrderStatus  @map("to_status")
-  /// null = changed by the system (queue worker)
   changedById String?      @map("changed_by_id") @db.Uuid
   reason      String?
   createdAt   DateTime     @default(now()) @map("created_at")
@@ -197,4 +197,36 @@ model Payment {
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@map("payments")
+}
+
+model Address {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  label         String?
+  recipientName String   @map("recipient_name")
+  phone         String
+  city          String
+  addressLine   String   @map("address_line")
+  postalCode    String?  @map("postal_code")
+  isDefault     Boolean  @default(false) @map("is_default")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("addresses")
+}
+
+model OutboxEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  type        String
+  payload     Json
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  publishedAt DateTime? @map("published_at")
+
+  @@index([publishedAt, createdAt])
+  @@map("outbox_events")
 }

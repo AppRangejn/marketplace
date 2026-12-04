@@ -12,12 +12,16 @@ async function bootstrap() {
   app.useLogger(app.get(Logger));
 
   configureApp(app);
-  setupSwagger(app);
+  const config = app.get(AppConfigService);
+  if (config.get('swaggerEnabled')) setupSwagger(app);
 
-  const port = app.get(AppConfigService).get('port');
+  const port = config.get('port');
   await app.listen(port);
   app
     .get(Logger)
-    .log(`API listening on :${port}, docs at /api/docs`, 'Bootstrap');
+    .log(
+      `API listening on :${port}${config.get('swaggerEnabled') ? ', docs at /api/docs' : ''}`,
+      'Bootstrap',
+    );
 }
 await bootstrap();

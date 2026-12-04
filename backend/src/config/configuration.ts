@@ -24,18 +24,35 @@ export const buildConfig = (env: EnvironmentVariables) => ({
     refreshTtlMs: parseDurationToMs(env.JWT_REFRESH_TTL),
   },
   cookieSecure: env.COOKIE_SECURE,
+  swaggerEnabled: env.SWAGGER_ENABLED,
+  timeZone: env.APP_TIMEZONE,
   bcryptSaltRounds: env.BCRYPT_SALT_ROUNDS,
   throttle: {
     authTtlMs: env.THROTTLE_AUTH_TTL_SECONDS * 1000,
     authLimit: env.THROTTLE_AUTH_LIMIT,
+    accountLimit: env.THROTTLE_ACCOUNT_LIMIT,
   },
   upload: {
     dir: env.UPLOAD_DIR,
     maxSizeBytes: Math.round(env.UPLOAD_MAX_SIZE_MB * 1024 * 1024),
   },
+  storage: {
+    driver: env.STORAGE_DRIVER,
+    localDir: env.UPLOAD_DIR,
+    s3: {
+      bucket: env.S3_BUCKET ?? '',
+      region: env.S3_REGION,
+      endpoint: env.S3_ENDPOINT || undefined,
+      accessKeyId: env.S3_ACCESS_KEY_ID || undefined,
+      secretAccessKey: env.S3_SECRET_ACCESS_KEY || undefined,
+      forcePathStyle: env.S3_FORCE_PATH_STYLE,
+    },
+    publicUrl: env.S3_PUBLIC_URL?.replace(/\/+$/, '') || undefined,
+  },
   payment: {
     failureRate: env.MOCK_PAYMENT_FAILURE_RATE,
     delayMs: env.MOCK_PAYMENT_DELAY_MS,
+    timeoutMs: env.PAYMENT_TIMEOUT_MINUTES * 60_000,
   },
 });
 

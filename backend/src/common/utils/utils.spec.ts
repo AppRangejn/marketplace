@@ -19,6 +19,19 @@ describe('utils', () => {
     expect(slugify('  Smart  Home ')).toBe('smart-home');
   });
 
+  it('transliterates Ukrainian names into a latin slug the API accepts', () => {
+    expect(slugify('Розумний дім')).toBe('rozumnyi-dim');
+    expect(slugify('Зарядні пристрої та кабелі')).toBe(
+      'zariadni-prystroi-ta-kabeli',
+    );
+    expect(slugify('Crème brûlée')).toBe('creme-brulee');
+    expect(slugify('Щ'.repeat(40))).toHaveLength(60);
+    expect(slugify('🎧🎧')).toMatch(/^item-[0-9a-f]{8}$/);
+    for (const name of ['Пʼять зірок', 'Аксесуари & ще', 'Їжак-2']) {
+      expect(slugify(name)).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+    }
+  });
+
   it('neutralises CSV formula injection', () => {
     expect(sanitizeCsvCell('=HYPERLINK("http://evil")')).toBe(
       `'=HYPERLINK("http://evil")`,

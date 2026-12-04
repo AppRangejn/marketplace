@@ -12,33 +12,38 @@
 | Тести | Vitest, Supertest, Testing Library, Storybook, Playwright |
 | Infra | Docker, docker-compose, GitHub Actions |
 
-## Запуск
+## Як запустити
+
+Потрібні Docker і `openssl`. Команди нижче створюють `.env`, генерують JWT-ключі й паролі для Redis і S3, піднімають усе в Docker і заливають демо-дані:
 
 ```bash
 cp .env.example .env
-docker compose up --build
-```
-
-У `.env` поміняти:
-- `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` — різні, `openssl rand -hex 32` (з `change-me` у production не стартує)
-- `REDIS_PASSWORD`, `S3_SECRET_ACCESS_KEY` — `openssl rand -hex 24`
-- `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`
-
-Сайт http://localhost:8080, API `/api`, Swagger `/api/docs`.
-
-Сервіси: `postgres`, `redis`, `s3`, `backend` (API), `worker` (замовлення), `frontend` (nginx). Назовні тільки nginx, решта на `127.0.0.1`, у Redis і S3 паролі.
-
-Backend на старті сам накатує міграції і створює адміна.
-
-Картинки йдуть у S3-сервіс з compose. Інший S3 (AWS, R2): ключі в `S3_*`, адреса в `DOCKER_S3_ENDPOINT` (для AWS — порожня).
-
-Демо-дані (32 товари, 8 покупців, ~120 замовлень за 60 днів):
-
-```bash
+sed -i.bak \
+  -e "s/^JWT_ACCESS_SECRET=.*/JWT_ACCESS_SECRET=$(openssl rand -hex 32)/" \
+  -e "s/^JWT_REFRESH_SECRET=.*/JWT_REFRESH_SECRET=$(openssl rand -hex 32)/" \
+  -e "s/^REDIS_PASSWORD=.*/REDIS_PASSWORD=$(openssl rand -hex 24)/" \
+  -e "s/^S3_SECRET_ACCESS_KEY=.*/S3_SECRET_ACCESS_KEY=$(openssl rand -hex 24)/" \
+  -e "s/^SEED_ADMIN_EMAIL=.*/SEED_ADMIN_EMAIL=admin@example.com/" \
+  -e "s/^SEED_ADMIN_PASSWORD=.*/SEED_ADMIN_PASSWORD=Admin12345/" \
+  .env && rm .env.bak
+docker compose up -d --build --wait
 docker compose exec backend node dist/infrastructure/prisma/seed-demo.js
 ```
 
-Покупці `olena.kovalenko@example.com` та ін., пароль `Demo12345`. З нуля: `docker compose down -v`.
+| | |
+|---|---|
+| Сайт | http://localhost:8080 |
+| Swagger | http://localhost:8080/api/docs |
+| Адмін | `admin@example.com` / `Admin12345` |
+| Покупець | `olena.kovalenko@example.com` / `Demo12345` (є ще 7 покупців з тим самим паролем) |
+
+У демо-даних 32 товари, 8 покупців і близько 120 замовлень за останні 60 днів. Щоб почати з чистого аркуша: `docker compose down -v`.
+
+Для справжнього сервера все так само, тільки адміна задай свого в `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD`. Якщо в JWT-ключах чи паролі S3 лишиться `change-me`, backend у production просто не запуститься.
+
+Що піднімається: `postgres`, `redis`, `s3`, `backend` (API), `worker` (обробка замовлень) і `frontend` (nginx). Назовні відкритий тільки nginx, решта слухає `127.0.0.1`, Redis і S3 під паролем. Міграції й адмін створюються автоматично під час старту backend.
+
+Картинки зберігаються в S3 із compose. Щоб використати інший S3 (AWS, R2), пропиши ключі в `S3_*`, а адресу в `DOCKER_S3_ENDPOINT` (для AWS залиш її порожньою).
 
 ### Без Docker
 
@@ -59,12 +64,13 @@ npm run storybook        # :6006
 
 Перевірки: `npm run lint`, `npm run typecheck`, `npm test` в обох; `npm run test:e2e` — backend (потрібні Postgres + Redis) і frontend (Playwright, потрібен піднятий стек з демо-даними); `npm run test:storybook` у frontend.
 
-## Чому PostgreSQL + Prisma
+## Чому такий стек
 
-- транзакції і блокування рядків — склад списується атомарно
-- реляційні дані й агрегації для аналітики
-- trigram-пошук по назві, `tsvector` по опису
-- Prisma: типізований клієнт, міграції, параметризований `$queryRaw`
+- **PostgreSQL**, бо найважливіше тут — склад. Транзакції й блокування рядків гарантують, що один товар не продасться двічі. Аналітика — звичайні `GROUP BY` по днях. Пошук по назві працює через `pg_trgm` з GIN-індексом, по опису через `tsvector`
+- **Prisma** дає типізований клієнт і міграції. Де потрібен точний SQL (списання складу, `FOR UPDATE SKIP LOCKED`), пишу параметризований `$queryRaw`
+- **Redis + BullMQ**: оплата й обробка замовлень ідуть у фоні, в окремому worker, з повторами при збоях. Той самий Redis тримає кеш каталогу і ліміти запитів
+- **Outbox**: подія про нове замовлення пишеться в базу разом із самим замовленням. Навіть якщо Redis у цей момент недоступний, нічого не загубиться, worker підхопить подію пізніше
+- **S3**: картинки не лежать на диску контейнера, тому API можна спокійно масштабувати
 
 ## Архітектура
 
@@ -168,12 +174,12 @@ NEW → PROCESSING → SHIPPED → COMPLETED
 
 ## Тести
 
-- backend: 81 unit, 20 e2e на справжніх Postgres + Redis
+- backend: 82 unit, 21 e2e на справжніх Postgres + Redis
 - frontend: 50 unit, 53 Storybook-тести
 - Playwright: гість → кошик → реєстрація → оплачене замовлення; адмінка
 
 CI на push і PR: lint, typecheck, тести, build, збірка Docker-образів і Playwright проти повного стеку.
 
-## Що не встиг / зробив би інакше
+## Що зробив би інакше в продакшені
 
-- реальна оплата (LiqPay / Stripe), зараз мок за інтерфейсом `charge()`
+- справжня оплата (LiqPay або Stripe) з вебхуками і перевіркою підпису; зараз замість неї мок за інтерфейсом `charge()`

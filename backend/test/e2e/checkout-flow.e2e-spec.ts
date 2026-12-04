@@ -192,6 +192,34 @@ describe('Checkout flow (e2e)', () => {
     expect(await ctx.prisma.order.count()).toBe(STOCK);
   });
 
+  it('sells the last unit to exactly one of two simultaneous buyers', async () => {
+    const product = await createProduct(1);
+    const [first, second] = await Promise.all([
+      registerCustomer(ctx),
+      registerCustomer(ctx),
+    ]);
+    await addToCart(first, product.id, 1).expect(201);
+    await addToCart(second, product.id, 1).expect(201);
+
+    const responses = await Promise.all([checkout(first), checkout(second)]);
+    const statuses = responses.map((r) => r.status).sort();
+
+    expect(statuses).toEqual([201, 409]);
+    const loser = responses.find((r) => r.status === 409)!;
+    expect(loser.body).toMatchObject({
+      details: {
+        items: [{ productId: product.id, requested: 1, available: 0 }],
+      },
+    });
+
+    const stored = await ctx.prisma.product.findUniqueOrThrow({
+      where: { id: product.id },
+    });
+    expect(stored.stock).toBe(0);
+    expect(await ctx.prisma.order.count()).toBe(1);
+    expect(await ctx.prisma.orderItem.count()).toBe(1);
+  });
+
   it('customer cancellation returns stock; other users cannot touch the order', async () => {
     const product = await createProduct(5);
     const owner = await registerCustomer(ctx);

@@ -7,7 +7,12 @@ import { categorySchema } from './category.schema';
 import { dateRangeSchema, priceRangeSchema } from './filters.schema';
 import { loginSchema, registerSchema } from './auth.schema';
 import { orderStatusSchema } from './order.schema';
-import { EMPTY_PRODUCT_FORM, productSchema } from './product.schema';
+import { toAddressInput } from './address.schema';
+import {
+  createProductSchema,
+  EMPTY_PRODUCT_FORM,
+  productSchema,
+} from './product.schema';
 
 const errorsOf = async (
   schema: { validate: (v: unknown, o: object) => Promise<unknown> },
@@ -119,6 +124,42 @@ describe('admin schemas', () => {
     expect(
       await errorsOf(productSchema, { ...product, imageUrl: 'ftp://x' }),
     ).toEqual(['imageUrl']);
+  });
+
+  it('requires https only for a new image URL, not for the one already saved', async () => {
+    const saved = 'http://localhost:8333/images/a.png';
+    const withUrl = {
+      ...EMPTY_PRODUCT_FORM,
+      name: 'Mouse',
+      description: 'Wireless',
+      price: 24.99,
+      stock: 5,
+      categoryId: 'c1',
+      imageSource: 'url',
+      imageUrl: saved,
+    };
+    expect(await errorsOf(productSchema, withUrl)).toEqual(['imageUrl']);
+    expect(await errorsOf(createProductSchema(saved), withUrl)).toEqual([]);
+    expect(
+      await errorsOf(createProductSchema(saved), {
+        ...withUrl,
+        imageUrl: 'http://evil.example/x.png',
+      }),
+    ).toEqual(['imageUrl']);
+  });
+
+  it('sends an emptied address label so it can be cleared', () => {
+    const input = toAddressInput({
+      fullName: 'Іван',
+      phone: '+380 50 123 45 67',
+      city: 'Київ',
+      address: 'вул. Хрещатик, 1',
+      label: '  ',
+    });
+    expect(JSON.parse(JSON.stringify(input))).toMatchObject({
+      label: '',
+      phone: '+380501234567',
+    });
   });
 
   it('rejects images of a wrong type or size', async () => {

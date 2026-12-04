@@ -39,7 +39,7 @@ export const toAddressInput = (v: {
   phone: normalizePhone(v.phone),
   city: v.city.trim(),
   addressLine: v.address.trim(),
-  label: v.label?.trim() || undefined,
+  label: v.label?.trim() ?? undefined,
   isDefault: v.isDefault,
 });
 

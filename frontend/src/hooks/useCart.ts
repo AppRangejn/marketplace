@@ -1,7 +1,9 @@
 import { useCallback } from 'react';
 import { useAddCartItemMutation, useGetCartQuery } from '../store/api/cartApi';
+import { MAX_CART_ITEM_QUANTITY } from '../constants/product.constants';
 import {
   guestItemAdded,
+  MAX_GUEST_CART_LINES,
   selectGuestItems,
   selectGuestQuantity,
 } from '../store/slice/guestCart.slice';
@@ -28,6 +30,22 @@ export function useCart() {
       quantity = 1,
     ) => {
       if (!isAuthenticated) {
+        const existing = guestItems.find((i) => i.productId === product.id);
+        const limit = Math.min(product.stock, MAX_CART_ITEM_QUANTITY);
+        if (!existing && guestItems.length >= MAX_GUEST_CART_LINES) {
+          notify.warning(
+            'Кошик заповнений',
+            `У кошику може бути не більше ${MAX_GUEST_CART_LINES} різних товарів.`,
+          );
+          return false;
+        }
+        if ((existing?.quantity ?? 0) >= limit) {
+          notify.info(
+            'Більше додати не можна',
+            `У кошику вже максимальна кількість: ${limit} шт.`,
+          );
+          return false;
+        }
         dispatch(
           guestItemAdded({
             productId: product.id,
@@ -52,7 +70,7 @@ export function useCart() {
       notify.success('Додано в кошик', product.name);
       return true;
     },
-    [addItem, dispatch, isAuthenticated, notify],
+    [addItem, dispatch, guestItems, isAuthenticated, notify],
   );
 
   return {

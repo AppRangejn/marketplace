@@ -12,6 +12,8 @@ const INLINE_ERROR_ENDPOINTS = new Set([
   'register',
   'logout',
   'checkout',
+  'createAddress',
+  'updateAddress',
 ]);
 
 export const errorNotificationMiddleware: Middleware =

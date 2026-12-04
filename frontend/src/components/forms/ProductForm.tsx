@@ -23,7 +23,7 @@ import type { Category } from '../../types';
 import { productImage } from '../../utils/image';
 import {
   EMPTY_PRODUCT_FORM,
-  productSchema,
+  createProductSchema,
   type ImageSource,
   type ProductFormValues,
 } from '../../validation';
@@ -167,10 +167,15 @@ export function ProductForm({
   onSubmit,
   currentImageUrl,
 }: ProductFormProps) {
+  const initialImageUrl = initialValues?.imageUrl ?? '';
+  const schema = useMemo(
+    () => createProductSchema(initialImageUrl),
+    [initialImageUrl],
+  );
   return (
     <Formik<ProductFormValues>
       initialValues={{ ...EMPTY_PRODUCT_FORM, ...initialValues }}
-      validationSchema={productSchema}
+      validationSchema={schema}
       onSubmit={onSubmit}
     >
       <Form id={formId} noValidate>

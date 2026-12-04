@@ -17,6 +17,7 @@ import {
 } from '@mui/material';
 import { Field, Form, Formik, useFormikContext } from 'formik';
 import type { ReactNode } from 'react';
+import { MAX_ADDRESSES } from '../../constants/address.constants';
 import type { Address } from '../../types';
 import { formatPrice } from '../../utils/format';
 import {
@@ -79,7 +80,7 @@ function SavedAddressPicker({ addresses }: { addresses: Address[] }) {
           <MenuItem value={NEW_ADDRESS}>Нова адреса</MenuItem>
         </TextField>
       )}
-      {!matched && (
+      {!matched && addresses.length < MAX_ADDRESSES && (
         <Field name="saveAddress">
           {({
             field,

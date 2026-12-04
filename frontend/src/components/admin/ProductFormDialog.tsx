@@ -97,6 +97,11 @@ export function ProductFormDialog({
     stock: number;
   } | null>(null);
 
+  const close = () => {
+    setRefreshedStock(null);
+    onClose();
+  };
+
   const initialValues = product ? toFormValues(product) : undefined;
   const baseStock = product
     ? refreshedStock?.id === product.id
@@ -137,7 +142,7 @@ export function ProductFormDialog({
             'Товар збережено без зображення',
             'Спробуйте завантажити файл ще раз.',
           );
-          onClose();
+          close();
           return;
         }
       }
@@ -145,7 +150,7 @@ export function ProductFormDialog({
         product ? 'Товар оновлено' : 'Товар створено',
         result.data.name,
       );
-      onClose();
+      close();
     } finally {
       setSubmitting(false);
     }
@@ -154,7 +159,7 @@ export function ProductFormDialog({
   return (
     <Dialog
       open={open}
-      onClose={submitting ? undefined : onClose}
+      onClose={submitting ? undefined : close}
       fullWidth
       maxWidth="md"
       fullScreen={fullScreen}
@@ -162,7 +167,7 @@ export function ProductFormDialog({
       <DialogTitle sx={{ pr: 6 }}>
         {product ? 'Редагування товару' : 'Новий товар'}
         <IconButton
-          onClick={onClose}
+          onClick={close}
           disabled={submitting}
           sx={{ position: 'absolute', right: 12, top: 12 }}
           aria-label="Закрити"
@@ -181,7 +186,7 @@ export function ProductFormDialog({
         />
       </DialogContent>
       <DialogActions sx={{ px: 3, py: 2 }}>
-        <Button onClick={onClose} disabled={submitting}>
+        <Button onClick={close} disabled={submitting}>
           Скасувати
         </Button>
         <Button

@@ -1,4 +1,5 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
+import { guestCartMergeRequested } from '../store/middleware/guest-cart.middleware';
 import {
   useClearCartMutation,
   useGetCartQuery,
@@ -9,6 +10,7 @@ import {
   guestCartCleared,
   guestItemRemoved,
   guestQuantitySet,
+  selectGuestItems,
   selectIsMergingGuestCart,
 } from '../store/slice/guestCart.slice';
 import { useAuth } from './useAuth';
@@ -25,6 +27,11 @@ export function useCartState() {
   const [clearCart, { isLoading: isClearing }] = useClearCartMutation();
   const dispatch = useAppDispatch();
   const merging = useAppSelector(selectIsMergingGuestCart);
+  const hasPendingGuestItems = useAppSelector(selectGuestItems).length > 0;
+
+  useEffect(() => {
+    if (!isGuest && hasPendingGuestItems) dispatch(guestCartMergeRequested());
+  }, [dispatch, hasPendingGuestItems, isGuest]);
 
   const setQuantity = useCallback(
     (productId: string, quantity: number) => {

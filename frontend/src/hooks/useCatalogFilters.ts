@@ -2,10 +2,13 @@ import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import { CATALOG_PAGE_SIZE, MAX_PAGE } from '../constants/pagination.constants';
 import type { ProductQuery, ProductSort } from '../types';
-import { parseNumberParam, parsePositiveInt } from '../utils/query-params';
+import {
+  isUuid,
+  parseNumberParam,
+  parsePositiveInt,
+} from '../utils/query-params';
 
 const SORTS: ProductSort[] = ['newest', 'price_asc', 'price_desc'];
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type CatalogFilters = Required<
   Pick<ProductQuery, 'page' | 'limit' | 'sort'>
@@ -19,7 +22,7 @@ export function useCatalogFilters() {
     const sort = params.get('sort') as ProductSort | null;
     return {
       search: params.get('search')?.trim() || undefined,
-      categoryId: UUID.test(params.get('categoryId') ?? '')
+      categoryId: isUuid(params.get('categoryId'))
         ? (params.get('categoryId') ?? undefined)
         : undefined,
       minPrice: parseNumberParam(params.get('minPrice')),

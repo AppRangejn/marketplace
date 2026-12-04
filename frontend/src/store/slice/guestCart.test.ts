@@ -88,16 +88,24 @@ describe('guest cart', () => {
     expect(localStorage.getItem(GUEST_CART_STORAGE_KEY)).toBeNull();
   });
 
-  it('keeps the guest cart when the merge fails for a transient reason', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => json({ statusCode: 503, message: 'down' }, 503)),
+  it('retries a failed merge, keeps the cart on 404 and tells the user', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () =>
+      json({ statusCode: 404, message: 'Not Found' }, 404),
     );
+    vi.stubGlobal('fetch', fetchMock);
     const store = makeStore();
     store.dispatch(guestItemAdded({ productId: P1, quantity: 1 }));
     store.dispatch(login());
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.advanceTimersByTimeAsync(5000);
+    vi.useRealTimers();
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(store.getState().guestCart.items).toHaveLength(1);
+    expect(store.getState().guestCart.merging).toBe(false);
+    expect(JSON.stringify(store.getState().notifications)).toContain(
+      'Не вдалося перенести кошик',
+    );
   });
 
   it('does not merge for admins', () => {

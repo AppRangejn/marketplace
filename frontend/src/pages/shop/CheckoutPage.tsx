@@ -17,6 +17,7 @@ import { CartSummary } from '../../components/cart/CartSummary';
 import { ErrorState } from '../../components/common/ErrorState';
 import { PageLoader } from '../../components/common/PageLoader';
 import { CheckoutForm } from '../../components/forms/CheckoutForm';
+import { MAX_ADDRESSES } from '../../constants/address.constants';
 import { ROUTES } from '../../constants/routes';
 import { useAuth } from '../../hooks/useAuth';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
@@ -121,7 +122,11 @@ export function CheckoutPage() {
     }
     setPlaced(true);
     const saved = addresses.data ?? [];
-    if (values.saveAddress && !saved.some((a) => sameAddress(a, values))) {
+    if (
+      values.saveAddress &&
+      saved.length < MAX_ADDRESSES &&
+      !saved.some((a) => sameAddress(a, values))
+    ) {
       void createAddress(toAddressInput(values));
     }
     notify.success(

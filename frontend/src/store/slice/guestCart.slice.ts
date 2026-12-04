@@ -1,6 +1,7 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import { MAX_CART_ITEM_QUANTITY } from '../../constants/product.constants';
 import type { GuestCartLine } from '../../types';
+import { isUuid } from '../../utils/query-params';
 
 export const GUEST_CART_STORAGE_KEY = 'marketplace:guest-cart';
 export const MAX_GUEST_CART_LINES = 50;
@@ -9,8 +10,6 @@ export interface GuestCartState {
   items: GuestCartLine[];
   merging?: boolean;
 }
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const clampQuantity = (quantity: number) =>
   Math.min(Math.max(Math.trunc(quantity), 1), MAX_CART_ITEM_QUANTITY);
@@ -25,7 +24,7 @@ export function parseGuestCart(raw: string | null): GuestCartState {
           !!i &&
           typeof i === 'object' &&
           typeof (i as GuestCartLine).productId === 'string' &&
-          UUID.test((i as GuestCartLine).productId) &&
+          isUuid((i as GuestCartLine).productId) &&
           Number.isFinite((i as GuestCartLine).quantity),
       )
       .slice(0, MAX_GUEST_CART_LINES)

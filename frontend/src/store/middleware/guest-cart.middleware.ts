@@ -1,4 +1,8 @@
-import { createListenerMiddleware, isAnyOf } from '@reduxjs/toolkit';
+import {
+  createAction,
+  createListenerMiddleware,
+  isAnyOf,
+} from '@reduxjs/toolkit';
 import { cartApi } from '../api/cartApi';
 import {
   credentialsReceived,
@@ -26,6 +30,10 @@ interface State {
 
 export const guestCartListener = createListenerMiddleware();
 
+export const guestCartMergeRequested = createAction('guestCart/mergeRequested');
+
+export const MERGE_RETRY_DELAYS_MS = [1000, 3000];
+
 guestCartListener.startListening({
   matcher: isAnyOf(
     guestItemAdded,
@@ -49,7 +57,11 @@ guestCartListener.startListening({
 });
 
 guestCartListener.startListening({
-  matcher: isAnyOf(credentialsReceived, restoreSession.fulfilled),
+  matcher: isAnyOf(
+    credentialsReceived,
+    restoreSession.fulfilled,
+    guestCartMergeRequested,
+  ),
   effect: async (_action, api) => {
     const { auth, guestCart } = api.getState() as State;
     if (auth.user?.role !== 'CUSTOMER' || !guestCart.items.length) return;
@@ -57,12 +69,31 @@ guestCartListener.startListening({
     api.unsubscribe();
     api.dispatch(guestMergeStarted());
     try {
-      const result = await api.dispatch(
+      let result = await api.dispatch(
         cartApi.endpoints.mergeCart.initiate(guestCart.items),
       );
+      for (const delay of MERGE_RETRY_DELAYS_MS) {
+        if (!('error' in result) || getErrorStatus(result.error) === 400) {
+          break;
+        }
+        await api.delay(delay);
+        result = await api.dispatch(
+          cartApi.endpoints.mergeCart.initiate(guestCart.items),
+        );
+      }
       if ('error' in result) {
-        const status = getErrorStatus(result.error);
-        if (status === 400 || status === 404) api.dispatch(guestCartCleared());
+        if (getErrorStatus(result.error) === 400) {
+          api.dispatch(guestCartCleared());
+          return;
+        }
+        api.dispatch(
+          notify({
+            severity: 'warning',
+            title: 'Не вдалося перенести кошик',
+            message:
+              'Товари, додані до входу, збережені. Ми спробуємо ще раз, коли ви відкриєте кошик.',
+          }),
+        );
         return;
       }
       api.dispatch(guestCartCleared());

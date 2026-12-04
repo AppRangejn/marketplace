@@ -22,9 +22,8 @@ import {
   useGetAddressesQuery,
   useUpdateAddressMutation,
 } from '../../store/api/addressesApi';
+import { MAX_ADDRESSES } from '../../constants/address.constants';
 import type { Address } from '../../types';
-
-export const MAX_ADDRESSES = 10;
 
 export function AddressesPage() {
   useDocumentTitle('Мої адреси');
@@ -119,7 +118,12 @@ export function AddressesPage() {
                       <Button
                         size="small"
                         onClick={() =>
-                          void updateAddress({ id: a.id, isDefault: true })
+                          void updateAddress({
+                            id: a.id,
+                            isDefault: true,
+                          }).then((r) => {
+                            if ('error' in r) notify.fromError(r.error);
+                          })
                         }
                       >
                         Зробити основною

@@ -61,6 +61,10 @@ const PATTERNS: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
     (m) => `Період не може перевищувати ${m[1]} днів`,
   ],
   [/^Image must be at most \d+ bytes$/, () => 'Зображення завелике'],
+  [
+    /^At most (\d+) addresses per account$/,
+    (m) => `Можна зберегти не більше ${m[1]} адрес. Видаліть зайву в кабінеті.`,
+  ],
 ];
 
 const STATUS_MESSAGES: Record<number, string> = {

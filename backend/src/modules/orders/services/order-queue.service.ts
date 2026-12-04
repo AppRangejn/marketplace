@@ -71,7 +71,8 @@ export class OrderQueueService implements OnApplicationBootstrap {
     );
     let expired = 0;
     for (const id of ids) {
-      if ((await this.jobState(id)) === 'active') continue;
+      const state = await this.jobState(id);
+      if (!state || !FINISHED_STATES.has(state)) continue;
       try {
         await this.status.change({
           orderId: id,

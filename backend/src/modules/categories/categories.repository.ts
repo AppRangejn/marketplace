@@ -42,6 +42,7 @@ export class CategoriesRepository {
 
   deleteWithArchivedProducts(id: string): Promise<CategoryDeletion> {
     return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM categories WHERE id = ${id}::uuid FOR UPDATE`;
       const products = await tx.product.findMany({
         where: { categoryId: id },
         select: {
@@ -58,7 +59,9 @@ export class CategoriesRepository {
       if (activeCount || archivedWithOrders) {
         return { deleted: false, activeCount, archivedWithOrders };
       }
-      await tx.product.deleteMany({ where: { categoryId: id } });
+      await tx.product.deleteMany({
+        where: { categoryId: id, isActive: false, orderItems: { none: {} } },
+      });
       await tx.category.delete({ where: { id } });
       return {
         deleted: true,

@@ -644,4 +644,24 @@ describe('Checkout flow (e2e)', () => {
     await ctx.http().get('/uploads/missing.png').expect(404);
     await ctx.http().get('/uploads/..%2Fpackage.json').expect(404);
   });
+
+  it('rejects analytics and order date filters that are not plain days', async () => {
+    for (const bad of ['2026-12', '2026', '2026-W49-4', '20261204']) {
+      await ctx
+        .http()
+        .get(`/api/admin/analytics/summary?from=${bad}`)
+        .set(bearer(adminToken))
+        .expect(400);
+      await ctx
+        .http()
+        .get(`/api/admin/orders?to=${bad}`)
+        .set(bearer(adminToken))
+        .expect(400);
+    }
+    await ctx
+      .http()
+      .get('/api/admin/analytics/summary?from=2026-11-01&to=2026-11-30')
+      .set(bearer(adminToken))
+      .expect(200);
+  });
 });

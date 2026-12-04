@@ -4,10 +4,7 @@ import {
   OnApplicationBootstrap,
   OnApplicationShutdown,
 } from '@nestjs/common';
-import {
-  REFRESH_TOKENS_CLEANUP_EVERY_MS,
-  REVOKED_REFRESH_TOKEN_RETENTION_MS,
-} from './constants/auth.constants.js';
+import { REFRESH_TOKENS_CLEANUP_EVERY_MS } from './constants/auth.constants.js';
 import { RefreshTokensRepository } from './refresh-tokens.repository.js';
 
 @Injectable()
@@ -34,9 +31,7 @@ export class RefreshTokensCleanupService
 
   async cleanup(): Promise<number> {
     try {
-      const removed = await this.refreshTokens.deleteStale(
-        new Date(Date.now() - REVOKED_REFRESH_TOKEN_RETENTION_MS),
-      );
+      const removed = await this.refreshTokens.deleteExpired();
       if (removed) {
         this.logger.log(
           { event: 'auth.refresh_tokens_cleaned', removed },

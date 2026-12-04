@@ -1,12 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule, seconds } from '@nestjs/throttler';
-import {
-  ACCOUNT_THROTTLE_KEY,
-  ACCOUNT_THROTTLE_TTL_MS,
-  AUTH_THROTTLE_KEY,
-  REDIS_CLIENT,
-} from './common/constants/index.js';
+import { AUTH_THROTTLE_KEY, REDIS_CLIENT } from './common/constants/index.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
 import { RolesGuard } from './common/guards/roles.guard.js';
@@ -52,17 +47,6 @@ import { AddressesModule } from './modules/addresses/addresses.module.js';
             limit: config.get('throttle').authLimit,
             skipIf: (ctx) =>
               !Reflect.getMetadata(AUTH_THROTTLE_KEY, ctx.getHandler()),
-          },
-          {
-            name: 'account',
-            ttl: ACCOUNT_THROTTLE_TTL_MS,
-            limit: config.get('throttle').accountLimit,
-            skipIf: (ctx) =>
-              !Reflect.getMetadata(ACCOUNT_THROTTLE_KEY, ctx.getHandler()),
-            getTracker: (req: { body?: { email?: unknown } }) => {
-              const email = req.body?.email;
-              return `account:${typeof email === 'string' ? email.trim().toLowerCase() : ''}`;
-            },
           },
         ],
       }),

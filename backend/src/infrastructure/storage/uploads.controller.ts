@@ -1,6 +1,7 @@
 import { Controller, Get, NotFoundException, Param, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
+import { pipeline } from 'node:stream/promises';
 import type { Response } from 'express';
 import { Public } from '../../common/decorators/index.js';
 import {
@@ -31,7 +32,6 @@ export class UploadsController {
       "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     );
     if (object.size !== undefined) res.setHeader('Content-Length', object.size);
-    object.body.on('error', () => res.destroy());
-    object.body.pipe(res);
+    pipeline(object.body, res).catch(() => res.destroy());
   }
 }

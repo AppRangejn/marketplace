@@ -7,6 +7,7 @@ import {
 import {
   OUTBOX_BATCH_SIZE,
   OUTBOX_CLEANUP_EVERY_MS,
+  OUTBOX_MAX_BACKOFF_MS,
   OUTBOX_POLL_INTERVAL_MS,
   OUTBOX_RETENTION_MS,
   OutboxEventType,
@@ -17,6 +18,12 @@ import {
 } from '../../../infrastructure/outbox/outbox.repository.js';
 import { OrderQueueService } from './order-queue.service.js';
 
+export interface RelayResult {
+  claimed: number;
+  published: number;
+  failed: boolean;
+}
+
 @Injectable()
 export class OrderOutboxRelayService
   implements OnApplicationBootstrap, OnApplicationShutdown
@@ -26,6 +33,7 @@ export class OrderOutboxRelayService
   private cleanupTimer?: NodeJS.Timeout;
   private running = false;
   private stopped = false;
+  private failures = 0;
 
   constructor(
     private readonly outbox: OutboxRepository,
@@ -47,23 +55,25 @@ export class OrderOutboxRelayService
     clearInterval(this.cleanupTimer);
   }
 
-  async relayOnce(): Promise<number> {
+  async relayOnce(): Promise<RelayResult> {
     return this.outbox.transaction(async (tx) => {
       const events = await this.outbox.claimBatch(tx, OUTBOX_BATCH_SIZE);
+      let published = 0;
       for (const event of events) {
         try {
           await this.publish(event);
           await this.outbox.markPublished(tx, event.id);
+          published++;
         } catch (err) {
           await this.outbox.markFailed(tx, event.id, (err as Error).message);
           this.logger.warn(
             { event: 'outbox.publish_failed', outboxId: event.id, err },
             'Outbox event publish failed, will retry',
           );
-          break;
+          return { claimed: events.length, published, failed: true };
         }
       }
-      return events.length;
+      return { claimed: events.length, published, failed: false };
     });
   }
 
@@ -87,9 +97,9 @@ export class OrderOutboxRelayService
   private async tick(): Promise<void> {
     if (this.running) return;
     this.running = true;
-    let claimed = 0;
+    let result: RelayResult = { claimed: 0, published: 0, failed: true };
     try {
-      claimed = await this.relayOnce();
+      result = await this.relayOnce();
     } catch (err) {
       this.logger.warn(
         { event: 'outbox.relay_failed', err },
@@ -97,10 +107,20 @@ export class OrderOutboxRelayService
       );
     } finally {
       this.running = false;
-      this.schedule(
-        claimed === OUTBOX_BATCH_SIZE ? 0 : OUTBOX_POLL_INTERVAL_MS,
+      this.schedule(this.nextDelay(result));
+    }
+  }
+
+  nextDelay({ claimed, failed }: RelayResult): number {
+    if (failed) {
+      this.failures++;
+      return Math.min(
+        OUTBOX_POLL_INTERVAL_MS * 2 ** this.failures,
+        OUTBOX_MAX_BACKOFF_MS,
       );
     }
+    this.failures = 0;
+    return claimed === OUTBOX_BATCH_SIZE ? 0 : OUTBOX_POLL_INTERVAL_MS;
   }
 
   private async cleanup(): Promise<void> {

@@ -7,6 +7,7 @@ import { AuthService } from './auth.service.js';
 import { RefreshTokensCleanupService } from './refresh-tokens-cleanup.service.js';
 import { RefreshTokensRepository } from './refresh-tokens.repository.js';
 import { JwtStrategy } from './strategies/jwt.strategy.js';
+import { LoginAttemptsService } from './login-attempts.service.js';
 
 @Module({
   imports: [UsersModule, PassportModule, JwtModule.register({})],
@@ -15,6 +16,7 @@ import { JwtStrategy } from './strategies/jwt.strategy.js';
     AuthService,
     RefreshTokensRepository,
     RefreshTokensCleanupService,
+    LoginAttemptsService,
     JwtStrategy,
   ],
 })

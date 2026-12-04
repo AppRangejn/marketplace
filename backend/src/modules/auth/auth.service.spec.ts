@@ -67,13 +67,19 @@ async function setup() {
       tokens.forEach((t) => (t.revokedAt ??= new Date()));
     }),
   };
+  const loginAttempts = {
+    assertAllowed: vi.fn().mockResolvedValue(undefined),
+    recordFailure: vi.fn().mockResolvedValue(undefined),
+    recordSuccess: vi.fn().mockResolvedValue(undefined),
+  };
   const service = new AuthService(
     users as never,
     refreshTokens as never,
     new JwtService(),
     config as never,
+    loginAttempts as never,
   );
-  return { service, users, refreshTokens, tokens };
+  return { service, users, refreshTokens, tokens, loginAttempts };
 }
 
 describe('AuthService', () => {

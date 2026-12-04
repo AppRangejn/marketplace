@@ -20,6 +20,7 @@ import { RegisterDto } from './dto/register.dto.js';
 import { REFRESH_REUSE_GRACE_MS } from './constants/auth.constants.js';
 import { RefreshRaceException } from './exceptions/refresh-race.exception.js';
 import { RefreshTokensRepository } from './refresh-tokens.repository.js';
+import { LoginAttemptsService } from './login-attempts.service.js';
 
 export interface IssuedTokens {
   accessToken: string;
@@ -43,6 +44,7 @@ export class AuthService {
     private readonly refreshTokens: RefreshTokensRepository,
     private readonly jwt: JwtService,
     private readonly config: AppConfigService,
+    private readonly loginAttempts: LoginAttemptsService,
   ) {
     this.dummyHash = bcrypt.hashSync(
       'dummy-password',
@@ -71,7 +73,8 @@ export class AuthService {
     return this.issueTokens(user);
   }
 
-  async login(dto: LoginDto): Promise<IssuedTokens> {
+  async login(dto: LoginDto, ip = 'unknown'): Promise<IssuedTokens> {
+    await this.loginAttempts.assertAllowed(dto.email, ip);
     const user = await this.users.findByEmail(dto.email);
     const valid = await bcrypt.compare(
       dto.password,
@@ -82,8 +85,10 @@ export class AuthService {
         { event: 'auth.login_failed', email: maskEmail(dto.email) },
         'Failed login attempt',
       );
+      await this.loginAttempts.recordFailure(dto.email, ip);
       throw new UnauthorizedException(INVALID_CREDENTIALS);
     }
+    await this.loginAttempts.recordSuccess(dto.email, ip);
     this.logger.log({ event: 'auth.login', userId: user.id }, 'User logged in');
     return this.issueTokens(user);
   }

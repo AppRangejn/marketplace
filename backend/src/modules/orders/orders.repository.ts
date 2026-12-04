@@ -138,15 +138,23 @@ export class OrdersRepository {
     return db.payment.update({ where: { orderId }, data });
   }
 
-  async markChargeRefunded(orderId: string, providerRef: string) {
-    await this.prisma.payment.update({
-      where: { orderId },
+  async markChargeRefunded(
+    orderId: string,
+    providerRef: string,
+  ): Promise<boolean> {
+    const { count } = await this.prisma.payment.updateMany({
+      where: {
+        orderId,
+        status: { not: PaymentStatus.SUCCEEDED },
+        order: { status: OrderStatus.CANCELLED },
+      },
       data: {
         status: PaymentStatus.REFUNDED,
         providerRef,
         failureReason: null,
       },
     });
+    return count === 1;
   }
 
   findStaleNewOrderIds(olderThan: Date) {

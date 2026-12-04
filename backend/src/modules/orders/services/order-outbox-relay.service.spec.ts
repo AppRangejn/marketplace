@@ -27,7 +27,11 @@ describe('OrderOutboxRelayService', () => {
       { id: 'e2', type: 'order.created', payload: { orderId: 'o2' } },
     ]);
 
-    await expect(relay.relayOnce()).resolves.toBe(2);
+    await expect(relay.relayOnce()).resolves.toEqual({
+      claimed: 2,
+      published: 2,
+      failed: false,
+    });
     expect(queue.enqueueProcessing).toHaveBeenCalledWith('o1', {
       throwOnError: true,
     });
@@ -41,9 +45,24 @@ describe('OrderOutboxRelayService', () => {
     ]);
     queue.enqueueProcessing.mockRejectedValueOnce(new Error('redis down'));
 
-    await relay.relayOnce();
+    await expect(relay.relayOnce()).resolves.toMatchObject({ failed: true });
     expect(failed).toEqual(['e1']);
     expect(published).toEqual([]);
     expect(queue.enqueueProcessing).toHaveBeenCalledTimes(1);
+  });
+
+  it('backs off after a failed publish instead of spinning on a full batch', () => {
+    const { relay } = setup([]);
+    const full = { claimed: 50, published: 0, failed: true };
+    const delays = [1, 2, 3, 4, 5, 6, 7].map(() => relay.nextDelay(full));
+    expect(delays[0]).toBeGreaterThan(0);
+    expect(delays).toEqual([...delays].sort((a, b) => a - b));
+    expect(Math.max(...delays)).toBe(30_000);
+    expect(relay.nextDelay({ claimed: 50, published: 50, failed: false })).toBe(
+      0,
+    );
+    expect(relay.nextDelay({ claimed: 3, published: 3, failed: false })).toBe(
+      500,
+    );
   });
 });

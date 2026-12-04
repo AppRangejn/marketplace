@@ -1,5 +1,8 @@
 import { Logger } from '@nestjs/common';
-import type { ThrottlerStorage } from '@nestjs/throttler';
+import {
+  ThrottlerStorageService,
+  type ThrottlerStorage,
+} from '@nestjs/throttler';
 import type { Redis } from 'ioredis';
 
 type ThrottlerStorageRecord = Awaited<
@@ -30,6 +33,7 @@ return {hits, ttl, 0, 0}
 export class RedisThrottlerStorage implements ThrottlerStorage {
   private readonly logger = new Logger(RedisThrottlerStorage.name);
   private lastWarnAt = 0;
+  private readonly fallback = new ThrottlerStorageService();
 
   constructor(private readonly redis: Redis) {}
 
@@ -59,12 +63,13 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
       };
     } catch (err) {
       this.warn(err as Error);
-      return {
-        totalHits: 0,
-        timeToExpire: toSeconds(ttl),
-        isBlocked: false,
-        timeToBlockExpire: 0,
-      };
+      return this.fallback.increment(
+        key,
+        ttl,
+        limit,
+        blockDuration,
+        throttlerName,
+      );
     }
   }
 
@@ -72,7 +77,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
     if (Date.now() - this.lastWarnAt < WARN_EVERY_MS) return;
     this.lastWarnAt = Date.now();
     this.logger.warn(
-      `Rate limit store unavailable, requests are not limited: ${err.message}`,
+      `Rate limit store unavailable, using in-memory limits: ${err.message}`,
     );
   }
 }

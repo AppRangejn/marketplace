@@ -13,11 +13,7 @@ import {
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import type { CookieOptions, Request, Response } from 'express';
-import {
-  AccountThrottle,
-  AuthThrottle,
-  Public,
-} from '../../common/decorators/index.js';
+import { AuthThrottle, Public } from '../../common/decorators/index.js';
 import {
   REFRESH_COOKIE_NAME,
   REFRESH_COOKIE_PATH,
@@ -51,13 +47,16 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   @AuthThrottle()
-  @AccountThrottle()
   @ApiTooManyRequestsResponse({ description: 'Too many login attempts' })
   async login(
     @Body() dto: LoginDto,
+    @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<AuthResponseDto> {
-    return this.respond(res, await this.authService.login(dto));
+    return this.respond(
+      res,
+      await this.authService.login(dto, req.ip ?? 'unknown'),
+    );
   }
 
   @Post('refresh')

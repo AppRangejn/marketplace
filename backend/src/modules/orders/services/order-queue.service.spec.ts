@@ -91,6 +91,16 @@ describe('OrderQueueService', () => {
     );
   });
 
+  it('never expires orders whose payment was not attempted yet (worker was down)', async () => {
+    const { service, status } = setup(
+      { waiting: 'waiting', delayed: 'delayed', missing: undefined },
+      { stale: [], expired: ['waiting', 'delayed', 'missing'] },
+    );
+
+    await expect(service.expireUnpaid()).resolves.toBe(0);
+    expect(status.change).not.toHaveBeenCalled();
+  });
+
   it('skips orders that changed status while expiring', async () => {
     const { service, status } = setup(
       { old: 'failed' },

@@ -27,14 +27,9 @@ export class RefreshTokensRepository {
     return count === 1;
   }
 
-  async deleteStale(olderThan: Date): Promise<number> {
+  async deleteExpired(): Promise<number> {
     const { count } = await this.prisma.refreshToken.deleteMany({
-      where: {
-        OR: [
-          { expiresAt: { lt: new Date() } },
-          { revokedAt: { lt: olderThan } },
-        ],
-      },
+      where: { expiresAt: { lt: new Date() } },
     });
     return count;
   }

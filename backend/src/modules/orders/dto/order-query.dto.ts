@@ -1,13 +1,7 @@
 import { Transform } from 'class-transformer';
-import {
-  IsEnum,
-  IsISO8601,
-  IsOptional,
-  IsString,
-  IsUUID,
-  Length,
-} from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsUUID, Length } from 'class-validator';
 import { OrderStatus } from '../../../generated/prisma/client.js';
+import { IsDay } from '../../../common/decorators/is-day.decorator.js';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto.js';
 
 export class OrderQueryDto extends PaginationQueryDto {
@@ -30,10 +24,10 @@ export class AdminOrderQueryDto extends OrderQueryDto {
   customerEmail?: string;
 
   @IsOptional()
-  @IsISO8601({ strict: true })
+  @IsDay()
   from?: string;
 
   @IsOptional()
-  @IsISO8601({ strict: true })
+  @IsDay()
   to?: string;
 }

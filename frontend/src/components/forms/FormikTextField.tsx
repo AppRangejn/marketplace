@@ -1,5 +1,5 @@
 import { TextField, type TextFieldProps } from '@mui/material';
-import { useField } from 'formik';
+import { useField, useFormikContext } from 'formik';
 
 type FormikTextFieldProps = Omit<
   TextFieldProps,
@@ -14,7 +14,9 @@ export function FormikTextField({
   ...props
 }: FormikTextFieldProps) {
   const [field, meta] = useField<string | number>(name);
-  const showError = meta.touched && !!meta.error;
+  const { submitCount } = useFormikContext();
+  const edited = field.value !== meta.initialValue;
+  const showError = meta.touched && !!meta.error && (submitCount > 0 || edited);
   return (
     <TextField
       {...field}

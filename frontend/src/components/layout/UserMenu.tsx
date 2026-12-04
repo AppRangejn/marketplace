@@ -1,5 +1,6 @@
 import AdminPanelSettingsOutlinedIcon from '@mui/icons-material/AdminPanelSettingsOutlined';
 import LogoutIcon from '@mui/icons-material/Logout';
+import PlaceOutlinedIcon from '@mui/icons-material/PlaceOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlineOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import {
@@ -103,6 +104,15 @@ export function UserMenu() {
                 <ReceiptLongOutlinedIcon fontSize="small" />
               </ListItemIcon>
               Мої замовлення
+            </MenuItem>,
+            <MenuItem
+              key="addresses"
+              onClick={() => go(ROUTES.accountAddresses)}
+            >
+              <ListItemIcon>
+                <PlaceOutlinedIcon fontSize="small" />
+              </ListItemIcon>
+              Мої адреси
             </MenuItem>,
           ]
         )}

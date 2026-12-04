@@ -46,6 +46,8 @@ export function ProductCard({
 
   return (
     <Card
+      component="article"
+      aria-label={product.name}
       sx={{
         height: '100%',
         display: 'flex',

@@ -43,3 +43,10 @@ export function GuestRoute() {
   }
   return <Outlet />;
 }
+
+export function ShopperRoute() {
+  const { user, isRestoring } = useAuth();
+  if (isRestoring) return <PageLoader fullScreen />;
+  if (user && user.role !== 'CUSTOMER') return <ForbiddenPage />;
+  return <Outlet />;
+}

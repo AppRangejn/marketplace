@@ -4,18 +4,27 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   FormControlLabel,
   Grid,
+  MenuItem,
   Paper,
   Radio,
   RadioGroup,
   Stack,
+  TextField,
   Typography,
 } from '@mui/material';
-import { Field, Form, Formik } from 'formik';
+import { Field, Form, Formik, useFormikContext } from 'formik';
 import type { ReactNode } from 'react';
+import type { Address } from '../../types';
 import { formatPrice } from '../../utils/format';
-import { checkoutSchema, type CheckoutFormValues } from '../../validation';
+import {
+  checkoutSchema,
+  fromAddress,
+  sameAddress,
+  type CheckoutFormValues,
+} from '../../validation';
 import { FormikTextField } from './FormikTextField';
 import type { FormSubmitHandler } from './form.types';
 
@@ -25,6 +34,7 @@ export interface CheckoutFormProps {
   initialValues?: Partial<CheckoutFormValues>;
   disabled?: boolean;
   alert?: ReactNode;
+  addresses?: Address[];
 }
 
 const DEFAULTS: CheckoutFormValues = {
@@ -34,7 +44,64 @@ const DEFAULTS: CheckoutFormValues = {
   address: '',
   comment: '',
   paymentMethod: 'card',
+  saveAddress: false,
 };
+
+const NEW_ADDRESS = 'new';
+
+function SavedAddressPicker({ addresses }: { addresses: Address[] }) {
+  const { values, setValues } = useFormikContext<CheckoutFormValues>();
+  const matched = addresses.find((a) => sameAddress(a, values));
+
+  return (
+    <Stack spacing={1.5} sx={{ mb: 2.5 }}>
+      {addresses.length > 0 && (
+        <TextField
+          select
+          id="savedAddress"
+          label="Збережена адреса"
+          value={matched?.id ?? NEW_ADDRESS}
+          onChange={(e) => {
+            const address = addresses.find((a) => a.id === e.target.value);
+            void setValues(
+              address
+                ? { ...values, ...fromAddress(address), saveAddress: false }
+                : { ...values, city: '', address: '' },
+            );
+          }}
+        >
+          {addresses.map((a) => (
+            <MenuItem key={a.id} value={a.id}>
+              {a.label ? `${a.label}: ` : ''}
+              {a.city}, {a.addressLine}
+            </MenuItem>
+          ))}
+          <MenuItem value={NEW_ADDRESS}>Нова адреса</MenuItem>
+        </TextField>
+      )}
+      {!matched && (
+        <Field name="saveAddress">
+          {({
+            field,
+          }: {
+            field: { value: boolean; onChange: () => void; name: string };
+          }) => (
+            <FormControlLabel
+              control={
+                <Checkbox
+                  name={field.name}
+                  checked={field.value}
+                  onChange={field.onChange}
+                />
+              }
+              label="Зберегти адресу для наступних замовлень"
+            />
+          )}
+        </Field>
+      )}
+    </Stack>
+  );
+}
 
 function Section({
   step,
@@ -79,6 +146,7 @@ export function CheckoutForm({
   initialValues,
   disabled,
   alert,
+  addresses,
 }: CheckoutFormProps) {
   return (
     <Formik<CheckoutFormValues>
@@ -90,6 +158,7 @@ export function CheckoutForm({
         <Form noValidate>
           <Stack spacing={2}>
             <Section step={1} title="Контактні дані">
+              {addresses && <SavedAddressPicker addresses={addresses} />}
               <Grid container spacing={2}>
                 <Grid size={{ xs: 12, sm: 6 }}>
                   <FormikTextField

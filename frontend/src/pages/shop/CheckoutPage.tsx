@@ -11,7 +11,7 @@ import {
   Typography,
 } from '@mui/material';
 import type { FormikHelpers } from 'formik';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { CartSummary } from '../../components/cart/CartSummary';
 import { ErrorState } from '../../components/common/ErrorState';
@@ -21,19 +21,30 @@ import { ROUTES } from '../../constants/routes';
 import { useAuth } from '../../hooks/useAuth';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useNotify } from '../../hooks/useNotify';
+import { useAppSelector } from '../../hooks/store.hooks';
+import { selectIsMergingGuestCart } from '../../store/slice/guestCart.slice';
+import {
+  useCreateAddressMutation,
+  useGetAddressesQuery,
+} from '../../store/api/addressesApi';
 import { useGetCartQuery } from '../../store/api/cartApi';
 import { useCheckoutMutation } from '../../store/api/ordersApi';
 import type { StockShortage } from '../../types';
 import {
+  getErrorBody,
   getErrorMessage,
   getErrorStatus,
   getStockShortages,
   type RequestError,
 } from '../../utils/errors';
 import { formatPrice } from '../../utils/format';
+import { createIdempotencyKey } from '../../utils/idempotency';
 import { productImage } from '../../utils/image';
 import {
   buildShippingAddress,
+  fromAddress,
+  sameAddress,
+  toAddressInput,
   type CheckoutFormValues,
 } from '../../validation';
 
@@ -61,23 +72,34 @@ function ShortageAlert({ shortages }: { shortages: StockShortage[] }) {
   );
 }
 
+function isPriceChanged(error: RequestError): boolean {
+  const details = getErrorBody(error)?.details as
+    { reason?: string } | undefined;
+  return details?.reason === 'price_changed';
+}
+
 export function CheckoutPage() {
   useDocumentTitle('Оформлення замовлення');
   const { user } = useAuth();
   const { data: cart, isLoading, error, refetch } = useGetCartQuery();
+  const merging = useAppSelector(selectIsMergingGuestCart);
+  const addresses = useGetAddressesQuery();
+  const [createAddress] = useCreateAddressMutation();
   const [checkout] = useCheckoutMutation();
+  const idempotencyKey = useRef(createIdempotencyKey());
   const [checkoutError, setCheckoutError] = useState<RequestError>(null);
   const navigate = useNavigate();
   const notify = useNotify();
   const [placed, setPlaced] = useState(false);
 
-  if (isLoading) return <PageLoader />;
+  if (isLoading || addresses.isLoading || merging) return <PageLoader />;
   if (error || !cart)
     return <ErrorState error={error} onRetry={() => void refetch()} />;
   if (cart.items.length === 0 && !placed)
     return <Navigate to={ROUTES.cart} replace />;
 
   const shortages = getStockShortages(checkoutError);
+  const defaultAddress = addresses.data?.find((a) => a.isDefault);
   const hasUnavailable = cart.items.some((i) => !i.isAvailable);
 
   const handleSubmit = async (
@@ -86,8 +108,10 @@ export function CheckoutPage() {
   ) => {
     setCheckoutError(null);
     const result = await checkout({
+      idempotencyKey: idempotencyKey.current,
       shippingAddress: buildShippingAddress(values),
       comment: values.comment.trim() || undefined,
+      expectedTotal: Math.round(cart.totalAmount * 100) / 100,
     });
     if ('error' in result) {
       setCheckoutError(result.error);
@@ -96,6 +120,10 @@ export function CheckoutPage() {
       return;
     }
     setPlaced(true);
+    const saved = addresses.data ?? [];
+    if (values.saveAddress && !saved.some((a) => sameAddress(a, values))) {
+      void createAddress(toAddressInput(values));
+    }
     notify.success(
       'Замовлення оформлено',
       'Оплата обробляється — статус оновиться автоматично.',
@@ -116,12 +144,22 @@ export function CheckoutPage() {
           <CheckoutForm
             onSubmit={handleSubmit}
             totalAmount={cart.totalAmount}
-            initialValues={{ fullName: user?.name ?? '' }}
+            addresses={addresses.data}
+            initialValues={
+              defaultAddress
+                ? fromAddress(defaultAddress)
+                : { fullName: user?.name ?? '', saveAddress: true }
+            }
             disabled={hasUnavailable}
             alert={
               checkoutError ? (
                 shortages.length ? (
                   <ShortageAlert shortages={shortages} />
+                ) : isPriceChanged(checkoutError) ? (
+                  <Alert severity="warning">
+                    Ціни на деякі товари змінились. Ми оновили суму замовлення,
+                    перевірте її і підтвердьте ще раз.
+                  </Alert>
                 ) : (
                   <Alert severity="error">
                     {getErrorMessage(checkoutError)}

@@ -10,6 +10,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useState } from 'react';
+import { useNavigate } from 'react-router';
 import { CartItemRow } from '../../components/cart/CartItemRow';
 import { CartSummary } from '../../components/cart/CartSummary';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
@@ -18,21 +19,24 @@ import { ErrorState } from '../../components/common/ErrorState';
 import { ROUTES } from '../../constants/routes';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { useNotify } from '../../hooks/useNotify';
-import {
-  useClearCartMutation,
-  useGetCartQuery,
-  useRemoveCartItemMutation,
-  useUpdateCartItemMutation,
-} from '../../store/api/cartApi';
+import { useCartState } from '../../hooks/useCartState';
 
 export function CartPage() {
   useDocumentTitle('Кошик');
-  const { data: cart, isLoading, error, refetch } = useGetCartQuery();
-  const [updateItem] = useUpdateCartItemMutation();
-  const [removeItem] = useRemoveCartItemMutation();
-  const [clearCart, { isLoading: clearing }] = useClearCartMutation();
+  const {
+    cart,
+    isGuest,
+    isLoading,
+    error,
+    refetch,
+    isClearing,
+    setQuantity,
+    remove,
+    clear,
+  } = useCartState();
   const [confirmClear, setConfirmClear] = useState(false);
   const notify = useNotify();
+  const navigate = useNavigate();
 
   if (isLoading) {
     return (
@@ -48,8 +52,7 @@ export function CartPage() {
       </Grid>
     );
   }
-  if (error || !cart)
-    return <ErrorState error={error} onRetry={() => void refetch()} />;
+  if (error || !cart) return <ErrorState error={error} onRetry={refetch} />;
 
   if (cart.items.length === 0) {
     return (
@@ -98,13 +101,10 @@ export function CartPage() {
               <CartItemRow
                 key={item.productId}
                 item={item}
-                onQuantityChange={(productId, quantity) =>
-                  void updateItem({ productId, quantity })
-                }
+                onQuantityChange={setQuantity}
                 onRemove={(productId) =>
-                  void removeItem(productId).then((r) => {
-                    if (!('error' in r))
-                      notify.info('Товар видалено з кошика', item.name);
+                  void remove(productId).then((ok) => {
+                    if (ok) notify.info('Товар видалено з кошика', item.name);
                   })
                 }
               />
@@ -119,15 +119,34 @@ export function CartPage() {
             totalQuantity={cart.totalQuantity}
             totalAmount={cart.totalAmount}
             action={
-              <Button
-                fullWidth
-                variant="contained"
-                size="large"
-                href={ROUTES.checkout}
-                disabled={unavailable.length > 0}
-              >
-                Оформити замовлення
-              </Button>
+              <Stack spacing={1.5}>
+                <Button
+                  fullWidth
+                  variant="contained"
+                  size="large"
+                  disabled={unavailable.length > 0}
+                  onClick={() =>
+                    isGuest
+                      ? navigate(ROUTES.login, {
+                          state: {
+                            from: { pathname: ROUTES.checkout, search: '' },
+                          },
+                        })
+                      : navigate(ROUTES.checkout)
+                  }
+                >
+                  Оформити замовлення
+                </Button>
+                {isGuest && (
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                    sx={{ textAlign: 'center' }}
+                  >
+                    Увійдіть або зареєструйтесь — товари з кошика збережуться.
+                  </Typography>
+                )}
+              </Stack>
             }
           />
         </Grid>
@@ -139,12 +158,12 @@ export function CartPage() {
         description={`Буде видалено ${cart.items.length} позицій. Цю дію не можна скасувати.`}
         confirmLabel="Очистити"
         destructive
-        loading={clearing}
+        loading={isClearing}
         onClose={() => setConfirmClear(false)}
         onConfirm={async () => {
-          const result = await clearCart();
+          const ok = await clear();
           setConfirmClear(false);
-          if (!('error' in result)) notify.success('Кошик очищено');
+          if (ok) notify.success('Кошик очищено');
         }}
       />
     </>

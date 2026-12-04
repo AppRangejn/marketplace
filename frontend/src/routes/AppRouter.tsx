@@ -10,13 +10,14 @@ import { NotFoundPage } from '../pages/NotFoundPage';
 import { RouteErrorPage } from '../pages/RouteErrorPage';
 import { AccountOrderDetailsPage } from '../pages/account/AccountOrderDetailsPage';
 import { AccountOrdersPage } from '../pages/account/AccountOrdersPage';
+import { AddressesPage } from '../pages/account/AddressesPage';
 import { ProfilePage } from '../pages/account/ProfilePage';
 import { CartPage } from '../pages/shop/CartPage';
 import { CatalogPage } from '../pages/shop/CatalogPage';
 import { CheckoutPage } from '../pages/shop/CheckoutPage';
 import { HomePage } from '../pages/shop/HomePage';
 import { ProductPage } from '../pages/shop/ProductPage';
-import { GuestRoute, ProtectedRoute } from './guards';
+import { GuestRoute, ProtectedRoute, ShopperRoute } from './guards';
 
 const AdminLayout = lazy(() =>
   import('../components/layout/AdminLayout').then((m) => ({
@@ -50,9 +51,12 @@ const router = createBrowserRouter([
             ],
           },
           {
+            element: <ShopperRoute />,
+            children: [{ path: ROUTES.cart, element: <CartPage /> }],
+          },
+          {
             element: <ProtectedRoute roles={['CUSTOMER']} />,
             children: [
-              { path: ROUTES.cart, element: <CartPage /> },
               { path: ROUTES.checkout, element: <CheckoutPage /> },
               {
                 element: <AccountLayout />,
@@ -61,6 +65,10 @@ const router = createBrowserRouter([
                   {
                     path: ROUTES.accountOrders,
                     element: <AccountOrdersPage />,
+                  },
+                  {
+                    path: ROUTES.accountAddresses,
+                    element: <AddressesPage />,
                   },
                   {
                     path: ROUTES.accountOrder(),

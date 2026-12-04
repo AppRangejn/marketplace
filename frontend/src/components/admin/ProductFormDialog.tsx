@@ -19,7 +19,7 @@ import {
   useUploadProductImageMutation,
 } from '../../store/api/productsApi';
 import type { Product, ProductInput } from '../../types';
-import { getFieldErrors } from '../../utils/errors';
+import { getFieldErrors, getStockConflict } from '../../utils/errors';
 import type { ProductFormValues } from '../../validation';
 import { ProductForm } from '../forms/ProductForm';
 
@@ -45,15 +45,22 @@ function toFormValues(product: Product): Partial<ProductFormValues> {
 function toInput(
   values: ProductFormValues,
   initial: Partial<ProductFormValues> | undefined,
+  baseStock: number | undefined,
 ): ProductInput {
+  const stock = Number(values.stock);
   const input: ProductInput = {
     name: values.name.trim(),
     description: values.description.trim(),
     price: Number(values.price),
-    stock: Number(values.stock),
     categoryId: values.categoryId,
     isActive: values.isActive,
   };
+  if (baseStock === undefined) {
+    input.stock = stock;
+  } else if (stock !== baseStock) {
+    input.stock = stock;
+    input.expectedStock = baseStock;
+  }
   const urlChanged =
     values.imageSource === 'url' &&
     values.imageUrl.trim() !== (initial?.imageUrl ?? '');
@@ -85,8 +92,17 @@ export function ProductFormDialog({
   const [uploadImage] = useUploadProductImageMutation();
   const notify = useNotify();
   const [submitting, setSubmitting] = useState(false);
+  const [refreshedStock, setRefreshedStock] = useState<{
+    id: string;
+    stock: number;
+  } | null>(null);
 
   const initialValues = product ? toFormValues(product) : undefined;
+  const baseStock = product
+    ? refreshedStock?.id === product.id
+      ? refreshedStock.stock
+      : product.stock
+    : undefined;
 
   const handleSubmit = async (
     values: ProductFormValues,
@@ -94,11 +110,20 @@ export function ProductFormDialog({
   ) => {
     setSubmitting(true);
     try {
-      const input = toInput(values, initialValues);
+      const input = toInput(values, initialValues, baseStock);
       const result = product
         ? await updateProduct({ id: product.id, ...input })
-        : await createProduct(input);
+        : await createProduct({ ...input, stock: input.stock ?? 0 });
       if ('error' in result) {
+        const conflict = getStockConflict(result.error);
+        if (product && conflict) {
+          setRefreshedStock({ id: product.id, stock: conflict.currentStock });
+          helpers.setFieldError(
+            'stock',
+            `Поки ви редагували, залишок змінився: зараз ${conflict.currentStock} шт. Перевірте значення і збережіть ще раз.`,
+          );
+          return;
+        }
         helpers.setErrors(getFieldErrors(result.error));
         return;
       }

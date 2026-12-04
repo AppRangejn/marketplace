@@ -1,3 +1,4 @@
+import PlaceOutlinedIcon from '@mui/icons-material/PlaceOutlined';
 import PersonOutlineIcon from '@mui/icons-material/PersonOutlineOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import ShoppingCartOutlinedIcon from '@mui/icons-material/ShoppingCartOutlined';
@@ -18,6 +19,11 @@ const ITEMS: NavItem[] = [
     to: ROUTES.accountOrders,
     label: 'Мої замовлення',
     icon: <ReceiptLongOutlinedIcon />,
+  },
+  {
+    to: ROUTES.accountAddresses,
+    label: 'Мої адреси',
+    icon: <PlaceOutlinedIcon />,
   },
   { to: ROUTES.cart, label: 'Кошик', icon: <ShoppingCartOutlinedIcon /> },
 ];

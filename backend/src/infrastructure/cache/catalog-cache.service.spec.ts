@@ -6,6 +6,9 @@ function createRedis() {
     store,
     status: 'ready',
     get: vi.fn(async (k: string) => store.get(k) ?? null),
+    mget: vi.fn(async (...keys: string[]) =>
+      keys.map((k) => store.get(k) ?? null),
+    ),
     set: vi.fn(async (k: string, v: string) => {
       store.set(k, v);
       return 'OK';
@@ -78,10 +81,29 @@ describe('CatalogCacheService', () => {
     expect(other).toHaveBeenCalledTimes(1);
   });
 
+  it('a stale read cached after invalidateProducts() is not served', async () => {
+    const redis = createRedis();
+    const cache = new CatalogCacheService(redis as never, config as never);
+    const staleLoader = vi.fn(async () => {
+      await cache.invalidateProducts(['p1']);
+      return { id: 'p1', stock: 5 };
+    });
+    const freshLoader = vi.fn().mockResolvedValue({ id: 'p1', stock: 4 });
+
+    await cache.wrap('products:one', { id: 'p1' }, staleLoader);
+
+    await expect(
+      cache.wrap('products:one', { id: 'p1' }, freshLoader),
+    ).resolves.toEqual({ id: 'p1', stock: 4 });
+    expect(freshLoader).toHaveBeenCalledTimes(1);
+  });
+
   it('falls back to the loader when Redis is down', async () => {
     const redis = createRedis();
     redis.status = 'reconnecting';
     redis.get.mockRejectedValue(new Error('ECONNREFUSED'));
+    redis.mget.mockRejectedValue(new Error('ECONNREFUSED'));
+    redis.incr.mockRejectedValue(new Error('ECONNREFUSED'));
     redis.set.mockRejectedValue(new Error('ECONNREFUSED'));
     const cache = new CatalogCacheService(redis as never, config as never);
 
@@ -89,6 +111,7 @@ describe('CatalogCacheService', () => {
       cache.wrap('products', {}, async () => 'from-db'),
     ).resolves.toBe('from-db');
     await expect(cache.invalidate()).resolves.toBeUndefined();
+    await expect(cache.invalidateProducts(['p1'])).resolves.toBeUndefined();
   });
 
   it('hashes params independently of key order and undefined values', () => {

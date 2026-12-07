@@ -49,28 +49,29 @@ export class CatalogCacheService {
       this.logger.debug(`Catalog cache invalidated (v${version})`);
   }
 
-  /**
-   * Drops cached product pages only. Used when stock changes (checkout, restock):
-   * lists keep their entries until TTL, stock is re-checked atomically at checkout anyway.
-   */
   async invalidateProducts(ids: string[]): Promise<void> {
     if (!ids.length) return;
-    const keys = await Promise.all(
-      ids.map((id) => this.buildKey(CATALOG_SCOPE.PRODUCT, { id })),
+    await Promise.all(
+      [...new Set(ids)].map((id) =>
+        this.safe(() => this.redis.incr(productVersionKey(id))),
+      ),
     );
-    const existing = keys.filter((k): k is string => k !== null);
-    if (existing.length) await this.safe(() => this.redis.del(...existing));
   }
 
   private async buildKey(
     scope: string,
     params: unknown,
   ): Promise<string | null> {
-    const version = await this.safe(() =>
-      this.redis.get(CATALOG_CACHE_VERSION_KEY),
-    );
-    if (version === null && this.redis.status !== 'ready') return null;
-    return `${CATALOG_CACHE_PREFIX}:v${version ?? 0}:${scope}:${hashParams(params)}`;
+    const productId =
+      scope === CATALOG_SCOPE.PRODUCT ? (params as { id: string }).id : null;
+    const versionKeys = productId
+      ? [CATALOG_CACHE_VERSION_KEY, productVersionKey(productId)]
+      : [CATALOG_CACHE_VERSION_KEY];
+    const versions = await this.safe(() => this.redis.mget(...versionKeys));
+    if (versions === null) return null;
+    const [catalogVersion, productVersion] = versions;
+    const productPart = productId ? `p${productVersion ?? 0}:` : '';
+    return `${CATALOG_CACHE_PREFIX}:v${catalogVersion ?? 0}:${scope}:${productPart}${hashParams(params)}`;
   }
 
   private async safe<T>(op: () => Promise<T>): Promise<T | null> {
@@ -83,6 +84,10 @@ export class CatalogCacheService {
       return null;
     }
   }
+}
+
+function productVersionKey(id: string): string {
+  return `${CATALOG_CACHE_PREFIX}:version:${CATALOG_SCOPE.PRODUCT}:${id}`;
 }
 
 export function hashParams(params: unknown): string {

@@ -5,6 +5,7 @@ import { AppConfigService } from '../../config/app-config.service.js';
 import {
   CATALOG_CACHE_PREFIX,
   CATALOG_CACHE_VERSION_KEY,
+  CATALOG_SCOPE,
   REDIS_CLIENT,
 } from '../../common/constants/index.js';
 
@@ -46,6 +47,19 @@ export class CatalogCacheService {
     );
     if (version !== null)
       this.logger.debug(`Catalog cache invalidated (v${version})`);
+  }
+
+  /**
+   * Drops cached product pages only. Used when stock changes (checkout, restock):
+   * lists keep their entries until TTL, stock is re-checked atomically at checkout anyway.
+   */
+  async invalidateProducts(ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    const keys = await Promise.all(
+      ids.map((id) => this.buildKey(CATALOG_SCOPE.PRODUCT, { id })),
+    );
+    const existing = keys.filter((k): k is string => k !== null);
+    if (existing.length) await this.safe(() => this.redis.del(...existing));
   }
 
   private async buildKey(

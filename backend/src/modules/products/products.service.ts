@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
+import { CATALOG_SCOPE } from '../../common/constants/index.js';
 import { escapeLike } from '../../common/utils/like.util.js';
 import {
   buildPaginationMeta,
@@ -46,13 +47,13 @@ export class ProductsService {
   ) {}
 
   findCatalog(query: ProductQueryDto): Promise<ProductListResponseDto> {
-    return this.cache.wrap('products:list', query, () =>
+    return this.cache.wrap(CATALOG_SCOPE.PRODUCT_LIST, query, () =>
       this.findPage(query, { isActive: true }),
     );
   }
 
   getPublic(id: string): Promise<ProductResponseDto> {
-    return this.cache.wrap('products:one', { id }, async () => {
+    return this.cache.wrap(CATALOG_SCOPE.PRODUCT, { id }, async () => {
       const product = await this.products.findById(id);
       if (!product?.isActive) throw new NotFoundException('Product not found');
       return ProductResponseDto.from(product);
@@ -152,7 +153,13 @@ export class ProductsService {
     const { items, total } = await this.products.findPage(
       {
         ...baseWhere,
-        ...buildCatalogFilter(query, await this.fullTextMatches(query.search)),
+        ...buildCatalogFilter(
+          query,
+          await this.fullTextMatches(
+            query.search,
+            baseWhere.isActive as boolean | undefined,
+          ),
+        ),
       },
       PRODUCT_SORT_ORDER[query.sort],
       skip,
@@ -164,9 +171,12 @@ export class ProductsService {
     };
   }
 
-  private async fullTextMatches(search: string | undefined): Promise<string[]> {
+  private async fullTextMatches(
+    search: string | undefined,
+    isActive: boolean | undefined,
+  ): Promise<string[]> {
     const tsQuery = search ? toPrefixTsQuery(search) : null;
-    return tsQuery ? this.products.findIdsByFullText(tsQuery) : [];
+    return tsQuery ? this.products.findIdsByFullText(tsQuery, isActive) : [];
   }
 
   private async assertCategory(categoryId: string): Promise<void> {

@@ -262,6 +262,33 @@ describe('Checkout flow (e2e)', () => {
       .expect(409);
   });
 
+  it('simultaneous cancellations return the stock exactly once', async () => {
+    const product = await createProduct(5);
+    const customer = await registerCustomer(ctx);
+    await addToCart(customer, product.id, 2).expect(201);
+    const order = (await checkout(customer).expect(201)).body as OrderBody;
+
+    const [byCustomer, byAdmin] = await Promise.all([
+      ctx
+        .http()
+        .post(`/api/orders/${order.id}/cancel`)
+        .set(bearer(customer))
+        .send({}),
+      ctx
+        .http()
+        .patch(`/api/admin/orders/${order.id}/status`)
+        .set(bearer(adminToken))
+        .send({ status: 'CANCELLED' }),
+    ]);
+
+    expect([byCustomer.status, byAdmin.status].sort()).toEqual([200, 409]);
+    const loser = byCustomer.status === 409 ? byCustomer : byAdmin;
+    expect((loser.body as { message: string }).message).toMatch(
+      /Cannot change order status/,
+    );
+    expect(await getStock(product.id)).toBe(5);
+  });
+
   it('admin moves the order through fulfilment; invalid transitions are rejected', async () => {
     const product = await createProduct(5);
     const customer = await registerCustomer(ctx);
@@ -542,6 +569,38 @@ describe('Checkout flow (e2e)', () => {
     expect(await search('aura')).toBe(1);
     expect(await search('ura')).toBe(1);
     expect(await search('телевізор')).toBe(0);
+  });
+
+  it('archived products do not appear in full-text search results', async () => {
+    const send = (name: string) =>
+      ctx
+        .http()
+        .post('/api/admin/products')
+        .set(bearer(adminToken))
+        .send({
+          name,
+          description: 'Колонка з глибоким басом',
+          price: 500,
+          stock: 3,
+          categoryId,
+        })
+        .expect(201);
+    const archived = (await send('Колонка Old')).body as ProductBody;
+    await send('Колонка New');
+    await ctx
+      .http()
+      .delete(`/api/admin/products/${archived.id}`)
+      .set(bearer(adminToken))
+      .expect(204);
+
+    const res = await ctx.http().get('/api/products?search=басом').expect(200);
+    expect((res.body as { meta: { total: number } }).meta.total).toBe(1);
+    const admin = await ctx
+      .http()
+      .get('/api/admin/products?search=басом&status=archived')
+      .set(bearer(adminToken))
+      .expect(200);
+    expect((admin.body as { meta: { total: number } }).meta.total).toBe(1);
   });
 
   it('returns only requested products for the ids filter', async () => {

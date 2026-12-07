@@ -89,7 +89,7 @@ function setup(cartLines: Array<{ productId: string; quantity: number }>) {
     ),
   };
   const outbox = { add: vi.fn().mockResolvedValue(undefined) };
-  const cache = { invalidate: vi.fn().mockResolvedValue(undefined) };
+  const cache = { invalidateProducts: vi.fn().mockResolvedValue(undefined) };
 
   const service = new CheckoutService(
     prisma as never,
@@ -148,7 +148,7 @@ describe('CheckoutService', () => {
     expect(ctx.outbox.add).toHaveBeenCalledWith(ctx.tx, 'order.created', {
       orderId: 'order-1',
     });
-    expect(ctx.cache.invalidate).toHaveBeenCalled();
+    expect(ctx.cache.invalidateProducts).toHaveBeenCalledWith([P1]);
   });
 
   it('returns the existing order for a repeated idempotency key without touching stock', async () => {

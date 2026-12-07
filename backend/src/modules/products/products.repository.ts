@@ -84,11 +84,19 @@ export class ProductsRepository {
     });
   }
 
-  async findIdsByFullText(tsQuery: string): Promise<string[]> {
+  async findIdsByFullText(
+    tsQuery: string,
+    isActive?: boolean,
+  ): Promise<string[]> {
+    const activeFilter =
+      isActive === undefined
+        ? Prisma.empty
+        : Prisma.sql`AND is_active = ${isActive}`;
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT id
       FROM products
       WHERE search_vector @@ to_tsquery('simple', ${tsQuery})
+        ${activeFilter}
       ORDER BY ts_rank(search_vector, to_tsquery('simple', ${tsQuery})) DESC
       LIMIT ${FULL_TEXT_MAX_MATCHES}`;
     return rows.map((r) => r.id);

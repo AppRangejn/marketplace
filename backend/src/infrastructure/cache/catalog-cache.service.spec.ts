@@ -10,6 +10,10 @@ function createRedis() {
       store.set(k, v);
       return 'OK';
     }),
+    del: vi.fn(async (...keys: string[]) => {
+      keys.forEach((k) => store.delete(k));
+      return keys.length;
+    }),
     incr: vi.fn(async (k: string) => {
       const next = Number(store.get(k) ?? 0) + 1;
       store.set(k, String(next));
@@ -52,6 +56,26 @@ describe('CatalogCacheService', () => {
 
     await expect(cache.wrap('products', {}, loader)).resolves.toBe('new');
     expect(loader).toHaveBeenCalledTimes(2);
+  });
+
+  it('invalidateProducts() drops only the given product pages, lists stay cached', async () => {
+    const redis = createRedis();
+    const cache = new CatalogCacheService(redis as never, config as never);
+    const list = vi.fn().mockResolvedValue({ items: [] });
+    const one = vi.fn().mockResolvedValue({ id: 'p1' });
+    const other = vi.fn().mockResolvedValue({ id: 'p2' });
+
+    await cache.wrap('products:list', { page: 1 }, list);
+    await cache.wrap('products:one', { id: 'p1' }, one);
+    await cache.wrap('products:one', { id: 'p2' }, other);
+    await cache.invalidateProducts(['p1']);
+    await cache.wrap('products:list', { page: 1 }, list);
+    await cache.wrap('products:one', { id: 'p1' }, one);
+    await cache.wrap('products:one', { id: 'p2' }, other);
+
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(one).toHaveBeenCalledTimes(2);
+    expect(other).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to the loader when Redis is down', async () => {

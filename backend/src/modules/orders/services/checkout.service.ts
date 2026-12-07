@@ -79,7 +79,7 @@ export class CheckoutService {
       'Order created',
     );
 
-    await this.cache.invalidate();
+    await this.cache.invalidateProducts(order.items.map((i) => i.productId));
     return OrderResponseDto.from(order);
   }
 
@@ -91,7 +91,6 @@ export class CheckoutService {
     return this.prisma.$transaction(
       async (tx) => {
         await this.cart.lockForCheckout(userId, tx);
-        // a retry that waited on the cart lock sees the order the first attempt created
         if (idempotencyKey) {
           const existing = await this.orders.findByIdempotencyKey(
             userId,

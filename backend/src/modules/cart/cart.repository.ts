@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service.js';
@@ -54,30 +55,40 @@ export class CartRepository {
     }
   }
 
-  addQuantity(
+  /**
+   * Atomic INSERT ... ON CONFLICT: Prisma's upsert on a compound key is
+   * SELECT + INSERT, so parallel adds of a new product hit a unique violation.
+   */
+  async addQuantity(
     cartId: string,
     productId: string,
     quantity: number,
     db: DbClient = this.prisma,
-  ) {
-    return db.cartItem.upsert({
-      where: { cartId_productId: { cartId, productId } },
-      create: { cartId, productId, quantity },
-      update: { quantity: { increment: quantity } },
-    });
+  ): Promise<{ quantity: number }> {
+    const now = new Date();
+    const [row] = await db.$queryRaw<{ quantity: number }[]>`
+      INSERT INTO cart_items (id, cart_id, product_id, quantity, created_at, updated_at)
+      VALUES (${randomUUID()}::uuid, ${cartId}::uuid, ${productId}::uuid, ${quantity}, ${now}, ${now})
+      ON CONFLICT (cart_id, product_id)
+      DO UPDATE SET quantity = cart_items.quantity + EXCLUDED.quantity,
+                    updated_at = EXCLUDED.updated_at
+      RETURNING quantity`;
+    return row;
   }
 
-  upsertQuantity(
+  async upsertQuantity(
     cartId: string,
     productId: string,
     quantity: number,
     db: DbClient,
-  ) {
-    return db.cartItem.upsert({
-      where: { cartId_productId: { cartId, productId } },
-      create: { cartId, productId, quantity },
-      update: { quantity },
-    });
+  ): Promise<void> {
+    const now = new Date();
+    await db.$executeRaw`
+      INSERT INTO cart_items (id, cart_id, product_id, quantity, created_at, updated_at)
+      VALUES (${randomUUID()}::uuid, ${cartId}::uuid, ${productId}::uuid, ${quantity}, ${now}, ${now})
+      ON CONFLICT (cart_id, product_id)
+      DO UPDATE SET quantity = EXCLUDED.quantity,
+                    updated_at = EXCLUDED.updated_at`;
   }
 
   findQuantities(cartId: string, db: DbClient) {

@@ -16,7 +16,7 @@ function setup(
     $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(tx)),
   };
   const orders = {
-    findStatus: vi
+    lockStatus: vi
       .fn()
       .mockResolvedValue({ id: ORDER_ID, userId: 'u1', status }),
     updateStatusIf: vi.fn().mockResolvedValue(true),
@@ -31,7 +31,7 @@ function setup(
     updatePayment: vi.fn().mockResolvedValue(undefined),
   };
   const products = { incrementStock: vi.fn().mockResolvedValue(undefined) };
-  const cache = { invalidate: vi.fn().mockResolvedValue(undefined) };
+  const cache = { invalidateProducts: vi.fn().mockResolvedValue(undefined) };
   const service = new OrderStatusService(
     prisma as never,
     orders as never,
@@ -42,7 +42,7 @@ function setup(
 }
 
 describe('OrderStatusService', () => {
-  it('cancelling a paid order returns stock, refunds payment and invalidates cache', async () => {
+  it('cancelling a paid order returns stock, refunds payment and invalidates cached products', async () => {
     const ctx = setup(OrderStatus.PROCESSING);
     await ctx.service.change({
       orderId: ORDER_ID,
@@ -56,7 +56,7 @@ describe('OrderStatusService', () => {
     expect(ctx.orders.updatePayment).toHaveBeenCalledWith(ctx.tx, ORDER_ID, {
       status: PaymentStatus.REFUNDED,
     });
-    expect(ctx.cache.invalidate).toHaveBeenCalled();
+    expect(ctx.cache.invalidateProducts).toHaveBeenCalledWith(['p1', 'p2']);
   });
 
   it('records history with actor and reason', async () => {
@@ -77,7 +77,7 @@ describe('OrderStatusService', () => {
       reason: 'TTN 123',
     });
     expect(ctx.products.incrementStock).not.toHaveBeenCalled();
-    expect(ctx.cache.invalidate).not.toHaveBeenCalled();
+    expect(ctx.cache.invalidateProducts).not.toHaveBeenCalled();
   });
 
   it('fails with 409 when the status changed concurrently (compare-and-set lost)', async () => {
@@ -97,7 +97,7 @@ describe('OrderStatusService', () => {
 
   it('returns 404 for a missing order', async () => {
     const ctx = setup(OrderStatus.NEW);
-    ctx.orders.findStatus.mockResolvedValue(null);
+    ctx.orders.lockStatus.mockResolvedValue(null);
 
     await expect(
       ctx.service.change({

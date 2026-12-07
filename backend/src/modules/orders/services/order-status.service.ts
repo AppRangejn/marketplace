@@ -45,10 +45,10 @@ export class OrderStatusService {
   async change(change: StatusChange): Promise<OrderWithDetails> {
     const { orderId, to, actor, changedById, reason } = change;
     let from: OrderStatus | undefined;
-    let restocked = false;
+    let restockedIds: string[] = [];
 
     const order = await this.prisma.$transaction(async (tx) => {
-      const current = await this.orders.findStatus(orderId, tx);
+      const current = await this.orders.lockStatus(tx, orderId);
       if (!current) throw new NotFoundException('Order not found');
       from = current.status;
 
@@ -67,13 +67,13 @@ export class OrderStatusService {
       });
 
       if (to === OrderStatus.CANCELLED) {
-        restocked = await this.onCancelled(tx, orderId, from, reason);
+        restockedIds = await this.onCancelled(tx, orderId, from, reason);
       }
       await change.inTransaction?.(tx, from);
       return (await this.orders.findById(orderId, tx))!;
     });
 
-    if (restocked) await this.cache.invalidate();
+    if (restockedIds.length) await this.cache.invalidateProducts(restockedIds);
     this.logger.log(
       {
         event: 'order.status_changed',
@@ -83,7 +83,7 @@ export class OrderStatusService {
         actor,
         changedById,
         reason,
-        restocked,
+        restocked: restockedIds.length > 0,
       },
       `Order status changed ${from} → ${to}`,
     );
@@ -95,7 +95,7 @@ export class OrderStatusService {
     orderId: string,
     from: OrderStatus,
     reason: string | undefined,
-  ): Promise<boolean> {
+  ): Promise<string[]> {
     const order = await this.orders.findById(orderId, tx);
     const payment = order?.payment;
     if (payment?.status === PaymentStatus.SUCCEEDED) {
@@ -109,10 +109,11 @@ export class OrderStatusService {
       });
     }
 
-    if (!RESTOCK_ON_CANCEL_FROM.includes(from)) return false;
-    for (const item of await this.orders.findItems(tx, orderId)) {
+    if (!RESTOCK_ON_CANCEL_FROM.includes(from)) return [];
+    const items = await this.orders.findItems(tx, orderId);
+    for (const item of items) {
       await this.products.incrementStock(tx, item.productId, item.quantity);
     }
-    return true;
+    return items.map((i) => i.productId);
   }
 }

@@ -82,11 +82,19 @@ export class OrdersRepository {
     });
   }
 
-  findStatus(id: string, db: DbClient = this.prisma) {
-    return db.order.findUnique({
-      where: { id },
-      select: { id: true, userId: true, status: true },
-    });
+  /**
+   * Reads the order status and locks the row until the transaction ends, so
+   * concurrent status changes (worker payment vs. customer cancel) run in turn
+   * instead of one failing with a compare-and-set conflict.
+   */
+  async lockStatus(
+    tx: DbClient,
+    id: string,
+  ): Promise<{ id: string; userId: string; status: OrderStatus } | null> {
+    const [row] = await tx.$queryRaw<
+      { id: string; userId: string; status: OrderStatus }[]
+    >`SELECT id, user_id AS "userId", status FROM orders WHERE id = ${id}::uuid FOR UPDATE`;
+    return row ?? null;
   }
 
   async findPage(where: Prisma.OrderWhereInput, skip: number, take: number) {

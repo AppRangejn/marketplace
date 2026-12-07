@@ -369,7 +369,10 @@ describe('Checkout flow (e2e)', () => {
     for (const body of [
       { stock: null, expectedStock: 7 },
       { name: null },
+      { description: null },
       { price: null },
+      { categoryId: null },
+      { isActive: null },
     ]) {
       await ctx
         .http()
@@ -461,6 +464,33 @@ describe('Checkout flow (e2e)', () => {
       .set(bearer(adminToken))
       .expect(409);
     expect(res.body).toMatchObject({ details: { archivedWithOrders: 1 } });
+  });
+
+  it('rejects null for required category fields, allows clearing the description', async () => {
+    await ctx
+      .http()
+      .post('/api/admin/categories')
+      .set(bearer(adminToken))
+      .send({ name: 'Cables', slug: null })
+      .expect(400);
+    for (const body of [{ name: null }, { slug: null }]) {
+      await ctx
+        .http()
+        .patch(`/api/admin/categories/${categoryId}`)
+        .set(bearer(adminToken))
+        .send(body)
+        .expect(400);
+    }
+    const cleared = await ctx
+      .http()
+      .patch(`/api/admin/categories/${categoryId}`)
+      .set(bearer(adminToken))
+      .send({ description: null })
+      .expect(200);
+    expect(cleared.body).toMatchObject({
+      name: 'Accessories',
+      description: null,
+    });
   });
 
   it('hides staff emails from customers but shows them to admins', async () => {
@@ -710,6 +740,21 @@ describe('Checkout flow (e2e)', () => {
     const second = (await create(token, { isDefault: true }).expect(201))
       .body as { id: string };
     await create(token, { phone: 'abc' }).expect(400);
+    await create(token, { isDefault: null }).expect(400);
+    for (const body of [
+      { recipientName: null },
+      { phone: null },
+      { city: null },
+      { addressLine: null },
+      { isDefault: null },
+    ]) {
+      await ctx
+        .http()
+        .patch(`/api/users/me/addresses/${first.id}`)
+        .set(bearer(token))
+        .send(body)
+        .expect(400);
+    }
 
     const list = async (t: string) =>
       (

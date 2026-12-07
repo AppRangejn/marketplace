@@ -16,6 +16,7 @@ import {
   MAX_PRODUCT_PRICE,
   MAX_PRODUCT_STOCK,
 } from '../constants/products.constants.js';
+import { IsOptionalNonNull } from '../../../common/decorators/index.js';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -49,7 +50,7 @@ export class CreateProductDto {
   @MaxLength(2048)
   imageUrl?: string | null;
 
-  @IsOptional()
+  @IsOptionalNonNull()
   @IsBoolean()
   isActive?: boolean;
 }

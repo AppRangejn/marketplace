@@ -7,6 +7,7 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
+import { IsOptionalNonNull } from '../../../common/decorators/index.js';
 import { PHONE_PATTERN } from '../addresses.constants.js';
 
 const trim = ({ value }: { value: unknown }) =>
@@ -47,7 +48,7 @@ export class CreateAddressDto {
   @MaxLength(20)
   postalCode?: string;
 
-  @IsOptional()
+  @IsOptionalNonNull()
   @IsBoolean()
   isDefault?: boolean;
 }

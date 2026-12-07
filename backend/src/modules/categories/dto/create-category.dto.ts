@@ -6,6 +6,7 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
+import { IsOptionalNonNull } from '../../../common/decorators/index.js';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -16,7 +17,7 @@ export class CreateCategoryDto {
   @Length(2, 60)
   name: string;
 
-  @IsOptional()
+  @IsOptionalNonNull()
   @Transform(trim)
   @IsString()
   @Length(2, 60)

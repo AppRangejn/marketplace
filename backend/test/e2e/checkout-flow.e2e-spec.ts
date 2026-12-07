@@ -146,7 +146,7 @@ describe('Checkout flow (e2e)', () => {
       .http()
       .patch(`/api/admin/products/${product.id}`)
       .set(bearer(adminToken))
-      .send({ stock: 1 })
+      .send({ stock: 1, expectedStock: 2 })
       .expect(200);
 
     const res = await checkout(customer).expect(409);
@@ -358,6 +358,14 @@ describe('Checkout flow (e2e)', () => {
     const customer = await registerCustomer(ctx);
     await addToCart(customer, product.id, 3).expect(201);
     await checkout(customer).expect(201);
+
+    await ctx
+      .http()
+      .patch(`/api/admin/products/${product.id}`)
+      .set(bearer(adminToken))
+      .send({ stock: 15 })
+      .expect(400);
+    expect(await getStock(product.id)).toBe(7);
 
     const stale = await ctx
       .http()

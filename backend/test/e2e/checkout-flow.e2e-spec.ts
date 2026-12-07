@@ -366,6 +366,25 @@ describe('Checkout flow (e2e)', () => {
       .send({ stock: 15 })
       .expect(400);
     expect(await getStock(product.id)).toBe(7);
+    for (const body of [
+      { stock: null, expectedStock: 7 },
+      { name: null },
+      { price: null },
+    ]) {
+      await ctx
+        .http()
+        .patch(`/api/admin/products/${product.id}`)
+        .set(bearer(adminToken))
+        .send(body)
+        .expect(400);
+    }
+    await ctx
+      .http()
+      .patch(`/api/admin/products/${product.id}`)
+      .set(bearer(adminToken))
+      .send({ imageUrl: null })
+      .expect(200);
+    expect(await getStock(product.id)).toBe(7);
 
     const stale = await ctx
       .http()

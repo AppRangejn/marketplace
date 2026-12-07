@@ -53,7 +53,9 @@ export class CheckoutService {
 
     let order: OrderWithDetails;
     try {
-      order = await this.createOrder(userId, dto, idempotencyKey);
+      const result = await this.createOrder(userId, dto, idempotencyKey);
+      if (result.replay) return OrderResponseDto.from(result.order);
+      order = result.order;
     } catch (err) {
       const replay =
         idempotencyKey && isUniqueViolation(err)
@@ -85,9 +87,19 @@ export class CheckoutService {
     userId: string,
     dto: CheckoutDto,
     idempotencyKey: string | undefined,
-  ): Promise<OrderWithDetails> {
+  ): Promise<{ order: OrderWithDetails; replay: boolean }> {
     return this.prisma.$transaction(
       async (tx) => {
+        await this.cart.lockForCheckout(userId, tx);
+        // a retry that waited on the cart lock sees the order the first attempt created
+        if (idempotencyKey) {
+          const existing = await this.orders.findByIdempotencyKey(
+            userId,
+            idempotencyKey,
+            tx,
+          );
+          if (existing) return { order: existing, replay: true };
+        }
         const lines = await this.cart.findItemsForCheckout(userId, tx);
         if (!lines.length) throw new BadRequestException('Cart is empty');
 
@@ -131,8 +143,11 @@ export class CheckoutService {
         await this.outbox.add(tx, OutboxEventType.ORDER_CREATED, {
           orderId: created.id,
         });
-        await this.cart.clear(userId, tx);
-        return created;
+        await this.cart.removeItems(
+          lines.map((l) => l.id),
+          tx,
+        );
+        return { order: created, replay: false };
       },
       { timeout: CHECKOUT_TRANSACTION_TIMEOUT_MS },
     );

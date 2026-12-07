@@ -472,6 +472,22 @@ describe('Checkout flow (e2e)', () => {
     expect((orders.body as { meta: { total: number } }).meta.total).toBe(1);
   });
 
+  it('two parallel checkouts of one cart without Idempotency-Key create one order', async () => {
+    const product = await createProduct(10);
+    const customer = await registerCustomer(ctx);
+    await addToCart(customer, product.id, 2).expect(201);
+
+    const responses = await Promise.all([
+      checkout(customer),
+      checkout(customer),
+    ]);
+    const statuses = responses.map((r) => r.status).sort();
+
+    expect(statuses).toEqual([201, 400]);
+    expect(await getStock(product.id)).toBe(8);
+    expect(await ctx.prisma.order.count()).toBe(1);
+  });
+
   it('rejects a malformed Idempotency-Key', async () => {
     const customer = await registerCustomer(ctx);
     await ctx

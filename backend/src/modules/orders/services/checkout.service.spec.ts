@@ -53,8 +53,13 @@ function setup(cartLines: Array<{ productId: string; quantity: number }>) {
     }),
   };
   const cart = {
-    findItemsForCheckout: vi.fn().mockResolvedValue(cartLines),
-    clear: vi.fn().mockResolvedValue(undefined),
+    lockForCheckout: vi.fn().mockResolvedValue(undefined),
+    findItemsForCheckout: vi
+      .fn()
+      .mockResolvedValue(
+        cartLines.map((l, i) => ({ id: `item-${i + 1}`, ...l })),
+      ),
+    removeItems: vi.fn().mockResolvedValue(undefined),
   };
   const orders = {
     findByIdempotencyKey: vi.fn().mockResolvedValue(null),
@@ -113,7 +118,17 @@ describe('CheckoutService', () => {
         quantity: 2,
       }),
     ]);
-    expect(ctx.cart.clear).toHaveBeenCalledWith(USER, ctx.tx);
+    expect(ctx.cart.removeItems).toHaveBeenCalledWith(['item-1'], ctx.tx);
+  });
+
+  it('locks the cart before reading it, so parallel checkouts of one cart are serialized', async () => {
+    const ctx = setup([{ productId: P1, quantity: 1 }]);
+    await ctx.service.checkout(USER, { shippingAddress: 'Kyiv' });
+
+    expect(ctx.cart.lockForCheckout).toHaveBeenCalledWith(USER, ctx.tx);
+    expect(ctx.cart.lockForCheckout.mock.invocationCallOrder[0]).toBeLessThan(
+      ctx.cart.findItemsForCheckout.mock.invocationCallOrder[0],
+    );
   });
 
   it('runs every write inside the same transaction', async () => {
@@ -245,7 +260,7 @@ describe('CheckoutService', () => {
     expect(ctx.products.stock[P1].stock).toBe(5);
     expect(ctx.products.stock[P2].stock).toBe(1);
     expect(ctx.orders.create).not.toHaveBeenCalled();
-    expect(ctx.cart.clear).not.toHaveBeenCalled();
+    expect(ctx.cart.removeItems).not.toHaveBeenCalled();
     expect(ctx.outbox.add).not.toHaveBeenCalled();
   });
 

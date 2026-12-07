@@ -74,8 +74,9 @@ export class OrdersRepository {
   findByIdempotencyKey(
     userId: string,
     idempotencyKey: string,
+    db: DbClient = this.prisma,
   ): Promise<OrderWithDetails | null> {
-    return this.prisma.order.findUnique({
+    return db.order.findUnique({
       where: { userId_idempotencyKey: { userId, idempotencyKey } },
       include: ORDER_DETAILS,
     });

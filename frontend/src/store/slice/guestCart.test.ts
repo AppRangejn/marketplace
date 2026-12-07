@@ -38,6 +38,8 @@ describe('guest cart', () => {
           items: [
             { productId: P1, quantity: 1e9 },
             { productId: '../../admin', quantity: 1 },
+            // UUID-shaped but not RFC 4122: the backend's @IsUUID() would 400 the whole merge
+            { productId: '12345678-1234-1234-1234-123456789012', quantity: 1 },
             { productId: P2, quantity: -5 },
           ],
         }),
@@ -106,6 +108,27 @@ describe('guest cart', () => {
     expect(JSON.stringify(store.getState().notifications)).toContain(
       'Не вдалося перенести кошик',
     );
+  });
+
+  it('on a 400 merge clears the guest cart without retrying and tells the user once', async () => {
+    const fetchMock = vi.fn(async () =>
+      json(
+        { statusCode: 400, message: ['items.0.productId must be a UUID'] },
+        400,
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const store = makeStore();
+    store.dispatch(guestItemAdded({ productId: P1, quantity: 1 }));
+    store.dispatch(login());
+
+    await vi.waitFor(() =>
+      expect(store.getState().guestCart.items).toEqual([]),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const notices = JSON.stringify(store.getState().notifications);
+    expect(notices.match(/Не вдалося перенести кошик/g)).toHaveLength(1);
+    expect(notices).not.toContain('"severity":"error"');
   });
 
   it('does not merge for admins', () => {

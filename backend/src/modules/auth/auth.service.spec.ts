@@ -158,6 +158,24 @@ describe('AuthService', () => {
     await expect(service.refresh(second.refreshToken)).resolves.toBeTruthy();
   });
 
+  it('two tabs refreshing at the same instant: the loser gets the retryable race error', async () => {
+    const { service, refreshTokens } = await setup();
+    const first = await service.login({
+      email: 'john@example.com',
+      password: 'Secret123',
+    });
+    // both requests read the record before either revokes it
+    const [a, b] = await Promise.allSettled([
+      service.refresh(first.refreshToken),
+      service.refresh(first.refreshToken),
+    ]);
+
+    expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected']);
+    const loser = (a.status === 'rejected' ? a : b) as PromiseRejectedResult;
+    expect(loser.reason).toBeInstanceOf(RefreshRaceException);
+    expect(refreshTokens.revokeAllForUser).not.toHaveBeenCalled();
+  });
+
   it('rejects a tampered refresh token', async () => {
     const { service } = await setup();
     await expect(service.refresh('not-a-jwt')).rejects.toBeInstanceOf(

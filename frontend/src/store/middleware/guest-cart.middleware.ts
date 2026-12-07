@@ -83,7 +83,16 @@ guestCartListener.startListening({
       }
       if ('error' in result) {
         if (getErrorStatus(result.error) === 400) {
+          // retrying cannot help, and the cart was already sanitized on load
           api.dispatch(guestCartCleared());
+          api.dispatch(
+            notify({
+              severity: 'warning',
+              title: 'Не вдалося перенести кошик',
+              message:
+                'Товари, додані до входу, не вдалося перенести. Додайте їх до кошика ще раз.',
+            }),
+          );
           return;
         }
         api.dispatch(

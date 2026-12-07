@@ -148,7 +148,18 @@ describe('CheckoutService', () => {
     expect(ctx.outbox.add).toHaveBeenCalledWith(ctx.tx, 'order.created', {
       orderId: 'order-1',
     });
-    expect(ctx.cache.invalidateProducts).toHaveBeenCalledWith([P1]);
+    expect(ctx.cache.invalidateProducts).toHaveBeenCalledWith([P1], {
+      lists: false,
+    });
+  });
+
+  it('buying the last unit invalidates catalog lists too (product sold out)', async () => {
+    const ctx = setup([{ productId: P2, quantity: 1 }]);
+    await ctx.service.checkout(USER, { shippingAddress: 'Kyiv' });
+
+    expect(ctx.cache.invalidateProducts).toHaveBeenCalledWith([P2], {
+      lists: true,
+    });
   });
 
   it('returns the existing order for a repeated idempotency key without touching stock', async () => {

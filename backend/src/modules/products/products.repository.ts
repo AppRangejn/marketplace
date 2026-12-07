@@ -115,15 +115,18 @@ export class ProductsRepository {
     return row ?? null;
   }
 
+  /** Returns the stock after the increment. */
   async incrementStock(
     db: DbClient,
     id: string,
     quantity: number,
-  ): Promise<void> {
-    await db.product.update({
+  ): Promise<number> {
+    const { stock } = await db.product.update({
       where: { id },
       data: { stock: { increment: quantity } },
+      select: { stock: true },
     });
+    return stock;
   }
 
   findAvailability(db: DbClient, ids: string[]) {

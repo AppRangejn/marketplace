@@ -428,6 +428,60 @@ describe('Checkout flow (e2e)', () => {
     expect(cart.body).toMatchObject({ totalQuantity: 3 });
   });
 
+  it('adding more of a cart item during checkout is never lost', async () => {
+    const product = await createProduct(100);
+    for (let round = 0; round < 5; round++) {
+      const customer = await registerCustomer(ctx);
+      await addToCart(customer, product.id, 1).expect(201);
+
+      const [order, added] = await Promise.all([
+        checkout(customer),
+        addToCart(customer, product.id, 2),
+      ]);
+      expect(order.status).toBe(201);
+      expect(added.status).toBe(201);
+
+      const ordered = (order.body as OrderBody).items[0].quantity;
+      const cart = await ctx
+        .http()
+        .get('/api/cart')
+        .set(bearer(customer))
+        .expect(200);
+      // either the order took 3 and the cart is empty, or it took 1 and 2 stay in the cart
+      expect(
+        ordered + (cart.body as { totalQuantity: number }).totalQuantity,
+      ).toBe(3);
+    }
+  });
+
+  it('a sold-out product leaves the cached in-stock list right after the purchase', async () => {
+    const product = await createProduct(1);
+    const inStock = async () =>
+      (
+        (
+          await ctx
+            .http()
+            .get('/api/products')
+            .query({ inStock: true })
+            .expect(200)
+        ).body as { items: { id: string }[] }
+      ).items.map((p) => p.id);
+    expect(await inStock()).toContain(product.id);
+
+    const customer = await registerCustomer(ctx);
+    await addToCart(customer, product.id, 1).expect(201);
+    const order = (await checkout(customer).expect(201)).body as OrderBody;
+    expect(await inStock()).not.toContain(product.id);
+
+    await ctx
+      .http()
+      .patch(`/api/admin/orders/${order.id}/status`)
+      .set(bearer(adminToken))
+      .send({ status: 'CANCELLED', reason: 'test' })
+      .expect(200);
+    expect(await inStock()).toContain(product.id);
+  });
+
   it('deletes a category with archived products unless they were ordered', async () => {
     const unsold = await createProduct(5);
     await ctx

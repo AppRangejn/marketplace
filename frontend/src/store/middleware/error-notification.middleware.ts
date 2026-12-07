@@ -14,6 +14,8 @@ const INLINE_ERROR_ENDPOINTS = new Set([
   'checkout',
   'createAddress',
   'updateAddress',
+  // guest-cart.middleware retries and shows its own message
+  'mergeCart',
 ]);
 
 export const errorNotificationMiddleware: Middleware =

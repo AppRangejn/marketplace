@@ -174,8 +174,8 @@ NEW → PROCESSING → SHIPPED → COMPLETED
 
 ## Тести
 
-- backend: 85 unit, 25 e2e на справжніх Postgres + Redis
-- frontend: 50 unit, 53 Storybook-тести
+- backend: 89 unit, 27 e2e на справжніх Postgres + Redis
+- frontend: 51 unit, 53 Storybook-тести
 - Playwright: гість → кошик → реєстрація → оплачене замовлення; адмінка
 
 CI на push і PR: lint, typecheck, тести, build, збірка Docker-образів і Playwright проти повного стеку.

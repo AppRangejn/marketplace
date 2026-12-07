@@ -52,10 +52,12 @@ export class CheckoutService {
     }
 
     let order: OrderWithDetails;
+    let soldOut: boolean;
     try {
       const result = await this.createOrder(userId, dto, idempotencyKey);
       if (result.replay) return OrderResponseDto.from(result.order);
       order = result.order;
+      soldOut = result.soldOut;
     } catch (err) {
       const replay =
         idempotencyKey && isUniqueViolation(err)
@@ -79,7 +81,10 @@ export class CheckoutService {
       'Order created',
     );
 
-    await this.cache.invalidateProducts(order.items.map((i) => i.productId));
+    await this.cache.invalidateProducts(
+      order.items.map((i) => i.productId),
+      { lists: soldOut },
+    );
     return OrderResponseDto.from(order);
   }
 
@@ -87,7 +92,7 @@ export class CheckoutService {
     userId: string,
     dto: CheckoutDto,
     idempotencyKey: string | undefined,
-  ): Promise<{ order: OrderWithDetails; replay: boolean }> {
+  ): Promise<{ order: OrderWithDetails; replay: boolean; soldOut: boolean }> {
     return this.prisma.$transaction(
       async (tx) => {
         await this.cart.lockForCheckout(userId, tx);
@@ -97,7 +102,8 @@ export class CheckoutService {
             idempotencyKey,
             tx,
           );
-          if (existing) return { order: existing, replay: true };
+          if (existing)
+            return { order: existing, replay: true, soldOut: false };
         }
         const lines = await this.cart.findItemsForCheckout(userId, tx);
         if (!lines.length) throw new BadRequestException('Cart is empty');
@@ -146,7 +152,11 @@ export class CheckoutService {
           lines.map((l) => l.id),
           tx,
         );
-        return { order: created, replay: false };
+        return {
+          order: created,
+          replay: false,
+          soldOut: [...reserved.values()].some((p) => p.stock === 0),
+        };
       },
       { timeout: CHECKOUT_TRANSACTION_TIMEOUT_MS },
     );

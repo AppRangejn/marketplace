@@ -81,6 +81,18 @@ describe('CatalogCacheService', () => {
     expect(other).toHaveBeenCalledTimes(1);
   });
 
+  it('invalidateProducts(ids, { lists: true }) drops list pages as well', async () => {
+    const redis = createRedis();
+    const cache = new CatalogCacheService(redis as never, config as never);
+    const list = vi.fn().mockResolvedValue({ items: [] });
+
+    await cache.wrap('products:list', { page: 1 }, list);
+    await cache.invalidateProducts(['p1'], { lists: true });
+    await cache.wrap('products:list', { page: 1 }, list);
+
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
   it('a stale read cached after invalidateProducts() is not served', async () => {
     const redis = createRedis();
     const cache = new CatalogCacheService(redis as never, config as never);

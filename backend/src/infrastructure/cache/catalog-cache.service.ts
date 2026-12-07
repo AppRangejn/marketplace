@@ -49,8 +49,13 @@ export class CatalogCacheService {
       this.logger.debug(`Catalog cache invalidated (v${version})`);
   }
 
-  async invalidateProducts(ids: string[]): Promise<void> {
+  async invalidateProducts(
+    ids: string[],
+    { lists = false }: { lists?: boolean } = {},
+  ): Promise<void> {
     if (!ids.length) return;
+    // a product sold out or back in stock changes list pages (inStock filter, badges)
+    if (lists) return this.invalidate();
     await Promise.all(
       [...new Set(ids)].map((id) =>
         this.safe(() => this.redis.incr(productVersionKey(id))),

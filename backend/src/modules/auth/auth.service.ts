@@ -115,10 +115,19 @@ export class AuthService {
       );
       throw new UnauthorizedException(INVALID_REFRESH);
     }
-    if (
-      record.expiresAt < new Date() ||
-      !(await this.refreshTokens.revokeIfActive(record.id))
-    ) {
+    if (record.expiresAt < new Date()) {
+      throw new UnauthorizedException(INVALID_REFRESH);
+    }
+    if (!(await this.refreshTokens.revokeIfActive(record.id))) {
+      // a parallel refresh (another tab) revoked it between our read and update
+      const revokedAt = (await this.refreshTokens.findById(record.id))
+        ?.revokedAt;
+      if (
+        revokedAt &&
+        Date.now() - revokedAt.getTime() < REFRESH_REUSE_GRACE_MS
+      ) {
+        throw new RefreshRaceException();
+      }
       throw new UnauthorizedException(INVALID_REFRESH);
     }
 

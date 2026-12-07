@@ -31,6 +31,12 @@ export interface StatusChange {
   ) => Promise<void>;
 }
 
+/** Products whose stock a cancellation returned; backInStock: one of them was sold out. */
+interface Restocked {
+  ids: string[];
+  backInStock: boolean;
+}
+
 @Injectable()
 export class OrderStatusService {
   private readonly logger = new Logger(OrderStatusService.name);
@@ -45,7 +51,7 @@ export class OrderStatusService {
   async change(change: StatusChange): Promise<OrderWithDetails> {
     const { orderId, to, actor, changedById, reason } = change;
     let from: OrderStatus | undefined;
-    let restockedIds: string[] = [];
+    let restocked: Restocked = { ids: [], backInStock: false };
 
     const order = await this.prisma.$transaction(async (tx) => {
       const current = await this.orders.lockStatus(tx, orderId);
@@ -67,13 +73,17 @@ export class OrderStatusService {
       });
 
       if (to === OrderStatus.CANCELLED) {
-        restockedIds = await this.onCancelled(tx, orderId, from, reason);
+        restocked = await this.onCancelled(tx, orderId, from, reason);
       }
       await change.inTransaction?.(tx, from);
       return (await this.orders.findById(orderId, tx))!;
     });
 
-    if (restockedIds.length) await this.cache.invalidateProducts(restockedIds);
+    if (restocked.ids.length) {
+      await this.cache.invalidateProducts(restocked.ids, {
+        lists: restocked.backInStock,
+      });
+    }
     this.logger.log(
       {
         event: 'order.status_changed',
@@ -83,7 +93,7 @@ export class OrderStatusService {
         actor,
         changedById,
         reason,
-        restocked: restockedIds.length > 0,
+        restocked: restocked.ids.length > 0,
       },
       `Order status changed ${from} → ${to}`,
     );
@@ -95,7 +105,7 @@ export class OrderStatusService {
     orderId: string,
     from: OrderStatus,
     reason: string | undefined,
-  ): Promise<string[]> {
+  ): Promise<Restocked> {
     const order = await this.orders.findById(orderId, tx);
     const payment = order?.payment;
     if (payment?.status === PaymentStatus.SUCCEEDED) {
@@ -109,11 +119,19 @@ export class OrderStatusService {
       });
     }
 
-    if (!RESTOCK_ON_CANCEL_FROM.includes(from)) return [];
-    const items = await this.orders.findItems(tx, orderId);
-    for (const item of items) {
-      await this.products.incrementStock(tx, item.productId, item.quantity);
+    if (!RESTOCK_ON_CANCEL_FROM.includes(from)) {
+      return { ids: [], backInStock: false };
     }
-    return items.map((i) => i.productId);
+    const items = await this.orders.findItems(tx, orderId);
+    let backInStock = false;
+    for (const item of items) {
+      const stock = await this.products.incrementStock(
+        tx,
+        item.productId,
+        item.quantity,
+      );
+      if (stock === item.quantity) backInStock = true;
+    }
+    return { ids: items.map((i) => i.productId), backInStock };
   }
 }

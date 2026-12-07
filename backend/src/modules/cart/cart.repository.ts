@@ -119,17 +119,28 @@ export class CartRepository {
 
   /**
    * Locks the user's cart row until the transaction ends: concurrent checkouts
-   * of the same cart run one after another, and add-to-cart waits (FK lock).
+   * of the same cart run one after another, and adding a new product waits (FK lock).
+   * Changes to lines already in the cart wait on the row locks of findItemsForCheckout.
    */
   async lockForCheckout(userId: string, tx: DbClient): Promise<void> {
     await tx.$queryRaw`SELECT id FROM carts WHERE user_id = ${userId}::uuid FOR UPDATE`;
   }
 
-  findItemsForCheckout(userId: string, db: DbClient = this.prisma) {
-    return db.cartItem.findMany({
-      where: { cart: { userId } },
-      select: { id: true, productId: true, quantity: true },
-    });
+  /**
+   * FOR UPDATE: a parallel add/set/merge of a line already in the cart waits until
+   * checkout commits, then finds the line gone (add re-inserts it, set reports 404)
+   * instead of changing a quantity that checkout is about to delete.
+   */
+  findItemsForCheckout(
+    userId: string,
+    db: DbClient,
+  ): Promise<{ id: string; productId: string; quantity: number }[]> {
+    return db.$queryRaw`
+      SELECT ci.id, ci.product_id AS "productId", ci.quantity
+      FROM cart_items ci
+      JOIN carts c ON c.id = ci.cart_id
+      WHERE c.user_id = ${userId}::uuid
+      FOR UPDATE OF ci`;
   }
 
   async removeItems(ids: string[], db: DbClient): Promise<void> {

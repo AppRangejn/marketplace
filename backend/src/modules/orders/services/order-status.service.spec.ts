@@ -30,7 +30,12 @@ function setup(
     ]),
     updatePayment: vi.fn().mockResolvedValue(undefined),
   };
-  const products = { incrementStock: vi.fn().mockResolvedValue(undefined) };
+  // stock after the increment: p1 had 3 left, p2 was sold out
+  const products = {
+    incrementStock: vi.fn(async (_tx: unknown, id: string, qty: number) =>
+      id === 'p2' ? qty : 3 + qty,
+    ),
+  };
   const cache = { invalidateProducts: vi.fn().mockResolvedValue(undefined) };
   const service = new OrderStatusService(
     prisma as never,
@@ -56,7 +61,26 @@ describe('OrderStatusService', () => {
     expect(ctx.orders.updatePayment).toHaveBeenCalledWith(ctx.tx, ORDER_ID, {
       status: PaymentStatus.REFUNDED,
     });
-    expect(ctx.cache.invalidateProducts).toHaveBeenCalledWith(['p1', 'p2']);
+    // p2 was sold out and is back in stock, so list pages are invalidated too
+    expect(ctx.cache.invalidateProducts).toHaveBeenCalledWith(['p1', 'p2'], {
+      lists: true,
+    });
+  });
+
+  it('restock that does not bring a sold-out product back keeps list pages cached', async () => {
+    const ctx = setup(OrderStatus.PROCESSING);
+    ctx.products.incrementStock.mockImplementation(
+      async (_tx: unknown, _id: string, qty: number) => 10 + qty,
+    );
+    await ctx.service.change({
+      orderId: ORDER_ID,
+      to: OrderStatus.CANCELLED,
+      actor: 'admin',
+      changedById: 'admin-1',
+    });
+    expect(ctx.cache.invalidateProducts).toHaveBeenCalledWith(['p1', 'p2'], {
+      lists: false,
+    });
   });
 
   it('records history with actor and reason', async () => {
